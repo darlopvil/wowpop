@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="static/favicon.svg" alt="" width="96" height="96">
+</p>
+
 # wowpop
 
 A privacy-friendly frontend for [Wallapop](https://es.wallapop.com/) Spain.
@@ -8,6 +12,25 @@ This repository is the source code of a private instance, built for personal
 use. No public instance is offered. Issues are welcome.
 
 ## Features
+
+What you can do:
+
+- Search Wallapop Spain by relevance, newest, cheapest or most expensive
+  first, 40 listings a page, with numbered pages you can go back to.
+- Narrow a search with a fold-out filters form built from the filters
+  Wallapop itself offers for each category: category and subcategory,
+  condition, price range, shipping, warranty, date published and colour.
+- Open a listing: a photo gallery with arrows and thumbnails, each photo
+  opening full size in a new tab; price, condition, details, description,
+  categories, views, favourites and date; reserved, sold and expired labels;
+  the seller's rating, reviews and sales; and a button to buy or message on
+  Wallapop.
+- Open a seller's profile: rating, reviews, sales and purchases, and all
+  their listings, page by page.
+- Listings and profiles live at the same paths as on the website, so a
+  redirect extension only has to change the host.
+
+How it does it:
 
 - No JavaScript: everything works with scripts turned off.
 - Your browser never contacts Wallapop or any third party: styles, fonts and
