@@ -135,7 +135,8 @@ type categoria struct {
 // are on, and Quitar the same search without them; Falta says the filter
 // list could not be had.
 type vistaFiltros struct {
-	Palabras, Orden           string
+	// Ocultos carries the rest of the search: words, order and location.
+	Ocultos                   []campoOculto
 	Categorias, Subcategorias []opcion
 	Grupos                    []grupoFiltro
 	Numero                    int
@@ -164,12 +165,14 @@ type opcion struct {
 
 // panelFiltros makes the filters form of a search. It never fails: what it
 // cannot get is left out of the form.
-func panelFiltros(ctx context.Context, palabras, orden string, filtros url.Values) *vistaFiltros {
+func panelFiltros(ctx context.Context, c consulta) *vistaFiltros {
+	palabras, filtros := c.palabras, c.filtros
+	sinFiltros := c
+	sinFiltros.filtros = nil
 	v := &vistaFiltros{
-		Palabras: palabras,
-		Orden:    orden,
-		Numero:   contarFiltros(filtros),
-		Quitar:   enlaceBusqueda(palabras, orden, nil, "", 0),
+		Ocultos: camposOcultos(sinFiltros.valores("", 0)),
+		Numero:  contarFiltros(filtros),
+		Quitar:  sinFiltros.enlace("", 0),
 	}
 	if arbol, err := wallapop.arbolCategorias(ctx); err != nil {
 		log.Printf("categories: %v", err)
@@ -200,7 +203,7 @@ func (c *clienteWallapop) pedirListaFiltros(ctx context.Context, palabras string
 		return guardada.filtros, nil
 	}
 
-	res, err := c.pedirJSON(ctx, c.urlFiltros(palabras, filtros, latitudPorDefecto, longitudPorDefecto))
+	res, err := c.pedirJSON(ctx, c.urlFiltros(palabras, filtros))
 	var datos respuestaFiltros
 	if err == nil && res.Estado != http.StatusOK {
 		err = errEstado(res.Estado)

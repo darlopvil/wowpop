@@ -177,7 +177,7 @@ func TestTheFiltersFormShowsWhatWallapopOffers(t *testing.T) {
 		}
 	}
 	for _, prohibido := range []string{"Ubicación", "Marca", `name="brand"`, "unknown_param", "catalog-assets", "formaction"} {
-		if strings.Contains(html, prohibido) {
+		if strings.Contains(panelDeFiltros(t, html), prohibido) {
 			t.Errorf("the page contains %q", prohibido)
 		}
 	}
@@ -185,6 +185,19 @@ func TestTheFiltersFormShowsWhatWallapopOffers(t *testing.T) {
 	if q.Get("keywords") != "iphone 13" || q.Get("category_id") != "24200" || q.Get("subcategory_ids") != "9447" || q.Has("condition") {
 		t.Errorf("filter list asked with %v", q)
 	}
+}
+
+// panelDeFiltros is the filters form alone, without the location form next
+// to it, which has its own "Ubicación" and carries the filters as hidden
+// fields.
+func panelDeFiltros(t *testing.T, html string) string {
+	t.Helper()
+	inicio := strings.Index(html, `<details class="panel-filtros">`)
+	if inicio < 0 {
+		t.Fatal("no filters form")
+	}
+	fin := strings.Index(html[inicio:], "</details>")
+	return html[inicio : inicio+fin]
 }
 
 func TestFilterListsAndTheTreeAreAskedForOnceADay(t *testing.T) {
@@ -201,7 +214,7 @@ func TestFilterListsAndTheTreeAreAskedForOnceADay(t *testing.T) {
 
 func TestASubcategoryOfAnotherCategoryIsIgnored(t *testing.T) {
 	filtrosEnApi(t)
-	html := pedirRuta(t, "/search?keywords=x&category_id=100&subcategory_ids=9447").Body.String()
+	html := panelDeFiltros(t, pedirRuta(t, "/search?keywords=x&category_id=100&subcategory_ids=9447").Body.String())
 	if strings.Contains(html, "Smartphones") || strings.Contains(html, `name="subcategory_ids"`) {
 		t.Error("Coches has no subcategories")
 	}

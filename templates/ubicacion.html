@@ -1,0 +1,37 @@
+{{/* panel-ubicacion: the fold-out location form of a search, from a
+     vistaUbicacion. Like the filters, a <details> without a script and a
+     plain GET back to the search, which works the place out itself. */}}
+{{ define "panel-ubicacion" }}
+    <details class="panel-filtros panel-ubicacion">
+        <summary class="orden orden-filtros{{ if .Elegida }} orden-filtros-activos{{ end }}">Desde {{ .Nombre }}{{ if .Radio }} · {{ .Radio }} km{{ end }}</summary>
+        <form class="formulario-filtros cristal" action="/search" method="get">
+            {{ range .Ocultos }}<input type="hidden" name="{{ .Nombre }}" value="{{ .Valor }}">
+            {{ end }}<input type="hidden" name="panel" value="1">
+
+            <fieldset class="grupo-filtro">
+                <legend>Ubicación</legend>
+                <div class="opciones-ubicacion">
+                    <label class="opcion"><input type="radio" name="modo" value="texto"{{ if not .PorIP }} checked{{ end }}> Pueblo, código postal o coordenadas</label>
+                    <input type="text" name="ubicacion" value="{{ .Valor }}" maxlength="120" placeholder="Bilbao · 48001 · 43.2630, -2.9350" aria-label="Pueblo, código postal o coordenadas" autocomplete="off">
+                    <label class="opcion"><input type="radio" name="modo" value="ip"{{ if .PorIP }} checked{{ end }}> Por la IP del servidor</label>
+                </div>
+                <p class="tenue">Por la IP, Wallapop sitúa la conexión de este servidor, no la tuya, con la precisión de un código postal. Con el cuadro vacío se vuelve a buscar desde Madrid.</p>
+            </fieldset>
+
+            <fieldset class="grupo-filtro">
+                <legend>Distancia</legend>
+                <div class="precios">
+                    <label>Hasta <input type="number" name="distance_in_km" value="{{ if .Radio }}{{ .Radio }}{{ end }}" min="1" max="{{ .MaxRadio }}" step="1" inputmode="numeric" placeholder="sin límite"> km</label>
+                </div>
+                {{ if not .Elegida }}<p class="tenue">La distancia y «Más cercanos» se activan al elegir una ubicación.</p>{{ end }}
+            </fieldset>
+
+            <p class="tenue">El lugar se busca aquí mismo, en una lista de códigos postales incluida en wowpop: no se pregunta a Wallapop ni a ningún otro servicio.</p>
+
+            <div class="filtros-acciones">
+                <button class="boton" type="submit">Buscar desde aquí</button>
+                {{ if .Elegida }}<a class="orden" href="{{ .Quitar }}">Volver a Madrid</a>{{ end }}
+            </div>
+        </form>
+    </details>
+{{ end }}

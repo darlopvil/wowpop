@@ -22,9 +22,14 @@ type datosPagina struct {
 	Ficha *ficha
 	// Perfil is a seller and a page of their items.
 	Perfil *perfil
+	// Lugares lists the places a typed location may mean.
+	Lugares *eleccionLugar
 	// Volver, on an error page, links a fresh copy of what failed instead
 	// of the home page.
 	Volver string
+	// Ocultos goes with the header search box: the location and radius
+	// of the search being shown, so a new search keeps them.
+	Ocultos []campoOculto
 }
 
 var funciones = template.FuncMap{
@@ -32,10 +37,10 @@ var funciones = template.FuncMap{
 }
 
 // Each page is parsed into its own set together with the base template and
-// the shared pieces (tarjetas.html, filtros.html), because every page defines the same
-// "contenido" block.
+// the shared pieces (tarjetas.html, filtros.html, ubicacion.html), because
+// every page defines the same "contenido" block.
 func cargarPlantilla(pagina string) *template.Template {
-	archivos := []string{"templates/base.html", "templates/tarjetas.html", "templates/filtros.html", "templates/" + pagina + ".html"}
+	archivos := []string{"templates/base.html", "templates/tarjetas.html", "templates/filtros.html", "templates/ubicacion.html", "templates/" + pagina + ".html"}
 	return template.Must(template.New("base.html").Funcs(funciones).ParseFS(plantillasFS, archivos...))
 }
 
@@ -46,6 +51,7 @@ var plantillas = map[string]*template.Template{
 	"busqueda": cargarPlantilla("busqueda"),
 	"ficha":    cargarPlantilla("ficha"),
 	"vendedor": cargarPlantilla("vendedor"),
+	"lugares":  cargarPlantilla("lugares"),
 }
 
 // renderizar executes the template into a buffer before writing anything, so

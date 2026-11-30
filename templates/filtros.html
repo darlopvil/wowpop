@@ -2,13 +2,11 @@
      vistaFiltros. A <details> opens and closes it without a script; the
      form is a plain GET back to the search. */}}
 {{ define "panel-filtros" }}
-<div class="barra-filtros">
     <details class="panel-filtros">
         <summary class="orden orden-filtros{{ if .Numero }} orden-filtros-activos{{ end }}">Filtros{{ if .Numero }} · {{ .Numero }}{{ end }}</summary>
         <form class="formulario-filtros cristal" action="/search" method="get">
-            <input type="hidden" name="keywords" value="{{ .Palabras }}">
-            {{ if .Orden }}<input type="hidden" name="orden" value="{{ .Orden }}">{{ end }}
-            <input type="hidden" name="panel" value="1">
+            {{ range .Ocultos }}<input type="hidden" name="{{ .Nombre }}" value="{{ .Valor }}">
+            {{ end }}            <input type="hidden" name="panel" value="1">
 
             {{ if .Categorias }}
             <fieldset class="grupo-filtro">
@@ -59,5 +57,4 @@
         </form>
     </details>
     {{ if .Numero }}<a class="orden quitar-filtros" href="{{ .Quitar }}">Quitar filtros</a>{{ end }}
-</div>
 {{ end }}

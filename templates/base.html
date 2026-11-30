@@ -23,6 +23,7 @@
             {{ if not .Inicio }}
             <form class="buscador" action="/search" method="get" role="search">
                 <input type="search" name="keywords" value="{{ .Consulta }}" placeholder="Buscar en Wallapop" aria-label="Buscar en Wallapop" required>
+                {{ range .Ocultos }}<input type="hidden" name="{{ .Nombre }}" value="{{ .Valor }}">{{ end }}
                 <button class="boton" type="submit">Buscar</button>
             </form>
             {{ end }}

@@ -8,27 +8,53 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 )
 
-// /search?keywords=…[&orden=…][&b=…&p=…] shows a page of results as cards.
-// Without b it is a new search; with it, page p of a search wowpop remembers
-// (see paginacion.go).
+// /search?keywords=…[&orden=…][&ubicacion=…][&b=…&p=…] shows a page of
+// results as cards. Without b it is a new search; with it, page p of a
+// search wowpop remembers (see paginacion.go). ubicacion is where the
+// search is made from (see lugares.go).
 
 // limitePalabras is well above any real search; longer ones are refused
 // rather than cut, so the results always match what was typed.
 const limitePalabras = 120
 
 // ordenes are the orders offered, in the website's order_by values. Nearest
-// first is left out until the location can be chosen.
+// first is only offered once the user has chosen a location: from the
+// default point it would sort by distance from someone else's.
 var ordenes = []struct{ clave, nombre, api string }{
 	{"", "Relevancia", "most_relevance"},
+	{"cercanos", "Más cercanos", "closest"},
 	{"nuevos", "Más nuevos", "newest"},
 	{"baratos", "Más baratos", "price_low_to_high"},
 	{"caros", "Más caros", "price_high_to_low"},
+}
+
+const ordenCercanos = "cercanos"
+
+// maxRadio is the largest radius offered, in km: the largest measured to
+// work. Wallapop refuses 100000, and also 0, decimals and negatives, so only
+// whole numbers from 1 are passed on. It is only sent with a chosen
+// location.
+const maxRadio = 1000
+
+var reRadio = regexp.MustCompile(`^[1-9][0-9]{0,3}$`)
+
+// leerRadio is the radius asked for, or 0 for none.
+func leerRadio(s string) int {
+	if !reRadio.MatchString(s) {
+		return 0
+	}
+	n, _ := strconv.Atoi(s)
+	if n > maxRadio {
+		return 0
+	}
+	return n
 }
 
 // reToken is the shape of meta.next_page: a signed JWT, a few hundred
@@ -87,11 +113,72 @@ type articuloBusqueda struct {
 	} `json:"location"`
 }
 
+// consulta is everything that makes a search, all of it carried by its
+// links: the words, the order, the filters, the location and the radius.
+type consulta struct {
+	palabras string
+	// orden is the key of one of ordenes.
+	orden   string
+	filtros url.Values
+	lugar   ubicacion
+	radio   int
+}
+
+// enlace links the search: without a key, a new one; with a key, page n of
+// it as wowpop remembers it.
+func (c consulta) enlace(clave string, n int) string {
+	return "/search?" + c.valores(clave, n).Encode()
+}
+
+func (c consulta) valores(clave string, n int) url.Values {
+	q := url.Values{"keywords": {c.palabras}}
+	for k, v := range c.filtros {
+		q[k] = v
+	}
+	if c.orden != "" {
+		q.Set("orden", c.orden)
+	}
+	if c.lugar.Valor != "" {
+		q.Set("ubicacion", c.lugar.Valor)
+	}
+	if c.radio > 0 {
+		q.Set("distance_in_km", strconv.Itoa(c.radio))
+	}
+	if clave != "" {
+		q.Set("b", clave)
+		q.Set("p", strconv.Itoa(n))
+	}
+	return q
+}
+
+// huella is what the search is for the store of pages: the same words with
+// other filters, from another place or with another radius are another
+// search. The order is checked apart.
+func (c consulta) huella() string {
+	return c.palabras + "\n" + c.filtros.Encode() + "\n" + c.lugar.Valor + "\n" + strconv.Itoa(c.radio)
+}
+
+// campoOculto is a hidden form field: forms that change one part of a
+// search carry the rest this way.
+type campoOculto struct{ Nombre, Valor string }
+
+func camposOcultos(q url.Values) []campoOculto {
+	var campos []campoOculto
+	for k, vs := range q {
+		for _, v := range vs {
+			campos = append(campos, campoOculto{k, v})
+		}
+	}
+	sort.Slice(campos, func(i, j int) bool { return campos[i].Nombre < campos[j].Nombre })
+	return campos
+}
+
 // resultadosBusqueda is what the search template shows.
 type resultadosBusqueda struct {
 	Palabras string
-	// Filtros is the fold-out filters form.
+	// Filtros is the fold-out filters form, Ubicacion the location one.
 	Filtros   *vistaFiltros
+	Ubicacion *vistaUbicacion
 	Ordenes   []opcionOrden
 	Articulos []tarjeta
 	Paginacion
@@ -140,18 +227,32 @@ func paginaBusqueda(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	orden := ordenDe(q.Get("orden"))
-	filtros := leerFiltros(q)
-	// The filters form sends every box, empty or not: go to the clean
-	// address of what it asks for, a new search.
-	if q.Has("panel") {
-		wallapop.podarSubcategoria(filtros)
-		http.Redirect(w, r, enlaceBusqueda(palabras, orden.clave, filtros, "", 0), http.StatusSeeOther)
+	c := consulta{palabras: palabras, orden: ordenDe(q.Get("orden")).clave, filtros: leerFiltros(q)}
+	texto := q.Get("ubicacion")
+	// The location form chooses between the text box and the IP.
+	if q.Has("panel") && q.Get("modo") == "ip" {
+		texto = "ip"
+	}
+	lugar, opciones, mas, hallada := resolverUbicacion(texto)
+	if !hallada {
+		c.radio = leerRadio(q.Get("distance_in_km"))
+		elegirUbicacion(w, c, strings.Join(strings.Fields(texto), " "), opciones, mas)
 		return
 	}
-	// What the search is, for the store of pages: the same words with other
-	// filters are another search.
-	huella := palabras + "\n" + filtros.Encode()
+	c.lugar = lugar
+	if lugar.Elegida() {
+		c.radio = leerRadio(q.Get("distance_in_km"))
+	} else if c.orden == ordenCercanos {
+		c.orden = ""
+	}
+	// The forms send every box, empty or not, and a location may be typed
+	// by hand: go to the clean address of what they ask for, a new search.
+	if q.Has("panel") || q.Get("ubicacion") != lugar.Valor {
+		wallapop.podarSubcategoria(c.filtros)
+		http.Redirect(w, r, c.enlace("", 0), http.StatusSeeOther)
+		return
+	}
+	orden := ordenDe(c.orden)
 
 	// A known search opens the page asked for; anything else is a new
 	// search, from its first page.
@@ -161,17 +262,17 @@ func paginaBusqueda(w http.ResponseWriter, r *http.Request) {
 	}
 	token, id, conocida := "", "", false
 	if reClave.MatchString(clave) {
-		token, id, _, conocida = busquedas.pagina(clave, huella, orden.clave, n)
+		token, id, _, conocida = busquedas.pagina(clave, c.huella(), c.orden, n)
 	}
 	if !conocida {
 		if clave != "" && n > 1 {
-			resultadosCaducados(w, palabras, orden.clave, filtros)
+			resultadosCaducados(w, c)
 			return
 		}
 		n, id = 1, nuevoUUID()
-		clave = busquedas.crear(huella, orden.clave, id)
+		clave = busquedas.crear(c.huella(), c.orden, id)
 	}
-	direccion := wallapop.urlBusquedaID(palabras, orden.api, id, latitudPorDefecto, longitudPorDefecto, filtros)
+	direccion := wallapop.urlBusquedaID(palabras, orden.api, id, c.lugar.Punto, c.radio, c.filtros)
 	if n > 1 {
 		direccion = wallapop.urlSiguiente(token)
 	}
@@ -190,7 +291,7 @@ func paginaBusqueda(w http.ResponseWriter, r *http.Request) {
 		return
 	case n > 1 && res.Estado >= 400 && res.Estado < 500:
 		// The usual reason is a token older than a day.
-		resultadosCaducados(w, palabras, orden.clave, filtros)
+		resultadosCaducados(w, c)
 		return
 	case res.Estado != http.StatusOK:
 		log.Printf("search: Wallapop answered %d", res.Estado)
@@ -199,14 +300,20 @@ func paginaBusqueda(w http.ResponseWriter, r *http.Request) {
 	}
 
 	vista := &resultadosBusqueda{
-		Palabras: palabras,
-		Filtros:  panelFiltros(ctx, palabras, orden.clave, filtros),
+		Palabras:  palabras,
+		Filtros:   panelFiltros(ctx, c),
+		Ubicacion: panelUbicacion(c),
 	}
 	for _, o := range ordenes {
+		if o.clave == ordenCercanos && !c.lugar.Elegida() {
+			continue
+		}
+		otra := c
+		otra.orden = o.clave
 		vista.Ordenes = append(vista.Ordenes, opcionOrden{
 			Nombre: o.nombre,
-			Enlace: enlaceBusqueda(palabras, o.clave, filtros, "", 0),
-			Activa: o.clave == orden.clave,
+			Enlace: otra.enlace("", 0),
+			Activa: o.clave == c.orden,
 		})
 	}
 	for _, a := range datos.Data.Section.Items {
@@ -216,7 +323,7 @@ func paginaBusqueda(w http.ResponseWriter, r *http.Request) {
 	if t := datos.Meta.NextPage; t != "" && len(vista.Articulos) > 0 && tokenValido(t) {
 		total = busquedas.anotar(clave, n, t)
 	}
-	vista.Paginacion = paginar(n, total, func(i int) string { return enlaceBusqueda(palabras, orden.clave, filtros, clave, i) })
+	vista.Paginacion = paginar(n, total, func(i int) string { return c.enlace(clave, i) })
 
 	titulo := "«" + palabras + "»"
 	if n > 1 {
@@ -225,7 +332,87 @@ func paginaBusqueda(w http.ResponseWriter, r *http.Request) {
 	renderizar(w, http.StatusOK, "busqueda", datosPagina{
 		Titulo:     titulo,
 		Consulta:   palabras,
+		Ocultos:    ocultosCabecera(c),
 		Resultados: vista,
+	})
+}
+
+// ocultosCabecera keeps the location and the radius when a new search is
+// typed in the header box.
+func ocultosCabecera(c consulta) []campoOculto {
+	q := consulta{lugar: c.lugar, radio: c.radio}.valores("", 0)
+	q.Del("keywords")
+	return camposOcultos(q)
+}
+
+// vistaUbicacion is what the location form shows. Valor fills the text
+// box with the chosen place; Ocultos carries the rest of the search, and
+// Quitar is the same search from the default point.
+type vistaUbicacion struct {
+	Nombre, Valor   string
+	Elegida, PorIP  bool
+	Radio, MaxRadio int
+	Ocultos         []campoOculto
+	Quitar          string
+}
+
+func panelUbicacion(c consulta) *vistaUbicacion {
+	v := &vistaUbicacion{
+		Nombre:   c.lugar.Nombre,
+		Elegida:  c.lugar.Elegida(),
+		PorIP:    c.lugar.Valor == "ip",
+		Radio:    c.radio,
+		MaxRadio: maxRadio,
+	}
+	if v.Elegida && !v.PorIP {
+		v.Valor = c.lugar.Valor
+	}
+	resto := consulta{palabras: c.palabras, orden: c.orden, filtros: c.filtros}
+	v.Ocultos = camposOcultos(resto.valores("", 0))
+	if resto.orden == ordenCercanos {
+		resto.orden = ""
+	}
+	v.Quitar = resto.enlace("", 0)
+	return v
+}
+
+// eleccionLugar is the page that lists the places a typed text may mean.
+type eleccionLugar struct {
+	Texto    string
+	Opciones []opcionLugar
+	Mas      bool
+}
+
+type opcionLugar struct{ Nombre, Enlace string }
+
+// elegirUbicacion answers a location that is not one place: a list to
+// choose from when several match, a page saying so when none does.
+func elegirUbicacion(w http.ResponseWriter, c consulta, texto string, opciones []ubicacion, mas bool) {
+	sinLugar := c
+	sinLugar.radio = 0
+	if sinLugar.orden == ordenCercanos {
+		sinLugar.orden = ""
+	}
+	if len(opciones) == 0 {
+		renderizar(w, http.StatusNotFound, "error", datosPagina{
+			Titulo:   "Lugar no encontrado",
+			Mensaje:  "No encuentro «" + texto + "». Prueba con el nombre del pueblo, con «pueblo, provincia», con el código postal o con unas coordenadas.",
+			Consulta: c.palabras,
+			Volver:   sinLugar.enlace("", 0),
+		})
+		return
+	}
+	e := &eleccionLugar{Texto: texto, Mas: mas}
+	for _, o := range opciones {
+		con := c
+		con.lugar = o
+		e.Opciones = append(e.Opciones, opcionLugar{Nombre: o.Nombre, Enlace: con.enlace("", 0)})
+	}
+	renderizar(w, http.StatusOK, "lugares", datosPagina{
+		Titulo:   "¿Qué «" + texto + "»?",
+		Consulta: c.palabras,
+		Lugares:  e,
+		Volver:   sinLugar.enlace("", 0),
 	})
 }
 
@@ -254,12 +441,13 @@ func paginar(n, total int, enlace func(int) string) Paginacion {
 	return p
 }
 
-func resultadosCaducados(w http.ResponseWriter, palabras, orden string, filtros url.Values) {
+func resultadosCaducados(w http.ResponseWriter, c consulta) {
 	renderizar(w, http.StatusGone, "error", datosPagina{
 		Titulo:   "Resultados caducados",
 		Mensaje:  "Esta página de resultados ha caducado. Vuelve a buscar para verla al día.",
-		Consulta: palabras,
-		Volver:   enlaceBusqueda(palabras, orden, filtros, "", 0),
+		Consulta: c.palabras,
+		Ocultos:  ocultosCabecera(c),
+		Volver:   c.enlace("", 0),
 	})
 }
 
@@ -269,27 +457,6 @@ func errorWallapop(w http.ResponseWriter, palabras string) {
 		Mensaje:  "No se ha podido buscar en Wallapop ahora mismo. Prueba de nuevo en un rato.",
 		Consulta: palabras,
 	})
-}
-
-// enlaceBusqueda links a search in an order, with its filters and, with a
-// key, one of its pages; without a key, a new search.
-func enlaceBusqueda(palabras, orden string, filtros url.Values, clave string, n int) string {
-	return "/search?" + consultaBusqueda(palabras, orden, filtros, clave, n).Encode()
-}
-
-func consultaBusqueda(palabras, orden string, filtros url.Values, clave string, n int) url.Values {
-	q := url.Values{"keywords": {palabras}}
-	for k, v := range filtros {
-		q[k] = v
-	}
-	if orden != "" {
-		q.Set("orden", orden)
-	}
-	if clave != "" {
-		q.Set("b", clave)
-		q.Set("p", strconv.Itoa(n))
-	}
-	return q
 }
 
 // ordenDe is the order with that key, relevance if there is none.

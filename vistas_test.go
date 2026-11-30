@@ -60,6 +60,8 @@ func TestAboutHasTheLegalNoticeAndLicences(t *testing.T) {
 		"Frutiger Aero",
 		"GNU AGPL-3.0",
 		estatico("fuentes/OFL-OpenSans.txt"),
+		"Busca desde donde tú elijas",
+		`<a href="https://www.geonames.org/">GeoNames</a>, bajo <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>`,
 	} {
 		if !strings.Contains(html, texto) {
 			t.Errorf("/about: missing %q", texto)

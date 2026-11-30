@@ -17,6 +17,10 @@ What you can do:
 
 - Search Wallapop Spain by relevance, newest, cheapest or most expensive
   first, 40 listings a page, with numbered pages you can go back to.
+- Search from where you choose: a town, a postal code or a pair of
+  coordinates, or let Wallapop place the instance's IP. With a location
+  come nearest first and a radius. Until you choose, searches are made from
+  Madrid, so Wallapop never locates anyone by IP unasked.
 - Narrow a search with a fold-out filters form built from the filters
   Wallapop itself offers for each category: category and subcategory,
   condition, price range, shipping, warranty, date published and colour.
@@ -57,6 +61,14 @@ same two Wallapop hosts the website uses:
 | `api.wallapop.com` | searches, filters and a seller's items |
 | `es.wallapop.com` | listing and profile data, from the website's own Next.js data routes |
 | `cdn.wallapop.com` | photos, passed on through wowpop |
+
+Locations are looked up in [GeoNames](https://www.geonames.org/)' postal
+codes for Spain, bundled as downloaded (`datos/geonames-ES.zip`): a typed
+town, postal code or pair of coordinates becomes a point without asking
+Wallapop's place suggestions or anyone else. The data is read the first
+time a location is used and then takes about 5 MB of memory. To update it,
+replace the file with a new download of
+`https://download.geonames.org/export/zip/ES.zip`.
 
 Requests carry a browser `User-Agent`, `Accept-Language: es-ES` and
 `X-DeviceOS: 0`, the one header the API requires. Redirects are only
@@ -122,7 +134,7 @@ Flags win over variables.
 | Route | |
 |---|---|
 | `/` | home page; it never talks to Wallapop |
-| `/search?keywords=…` | search results, with a fold-out filters form; `orden=nuevos`, `baratos` or `caros` changes the order, and `b` and `p` open a numbered page of a search wowpop remembers |
+| `/search?keywords=…` | search results, with fold-out filters and location forms; `orden=nuevos`, `baratos`, `caros` or, with a location, `cercanos` changes the order; `ubicacion` is the location and `distance_in_km` the radius (1 to 1000); `b` and `p` open a numbered page of a search wowpop remembers |
 | `/item/…` | a listing, at the same path as on the website, so a redirect only changes the host |
 | `/user/…` | a seller's profile and their items, also at the website's path |
 | `/foto/…` | photos from Wallapop's image server, at the widths the website uses |
@@ -194,6 +206,12 @@ kind. See [LICENSE](LICENSE).
 
 The Open Sans font is © The Open Sans Project Authors and is licensed under
 the SIL Open Font License 1.1 ([static/fuentes/OFL-OpenSans.txt](static/fuentes/OFL-OpenSans.txt)).
+
+The places and postal codes in `datos/geonames-ES.zip` are from
+[GeoNames](https://www.geonames.org/) and are licensed under the
+[Creative Commons Attribution 4.0 License](https://creativecommons.org/licenses/by/4.0/).
+The file is the unmodified Spanish postal code export, with GeoNames' own
+`readme.txt` inside.
 
 The hill, the aurora ribbons and the bubbles were drawn for wowpop and are
 under the AGPL like the rest of the code. The other drawings come from

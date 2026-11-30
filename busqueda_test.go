@@ -334,3 +334,131 @@ func TestExpiredTokensExplainWhy(t *testing.T) {
 		t.Fatalf("got %d", w.Code)
 	}
 }
+
+func TestATypedLocationGoesToItsCleanAddress(t *testing.T) {
+	llamadas := 0
+	wallapopDePrueba(t, func(w http.ResponseWriter, r *http.Request) { llamadas++ }, nil)
+	for ruta, want := range map[string]string{
+		"/search?keywords=x&ubicacion=bilbao&orden=cercanos":          "/search?keywords=x&orden=cercanos&ubicacion=Bilbao+%28Vizcaya%29",
+		"/search?keywords=x&ubicacion=43.263,-2.935&distance_in_km=5": "/search?distance_in_km=5&keywords=x&ubicacion=43.2630%2C-2.9350",
+		"/search?keywords=x&ubicacion=8001":                           "/search?keywords=x&ubicacion=08001",
+		"/search?keywords=x&ubicacion=+++&orden=cercanos":             "/search?keywords=x",
+		"/search?keywords=x&panel=1&modo=ip&ubicacion=Bilbao":         "/search?keywords=x&ubicacion=ip",
+		"/search?keywords=x&panel=1&modo=texto&ubicacion=":            "/search?keywords=x",
+	} {
+		w := pedirRuta(t, ruta)
+		if w.Code != http.StatusSeeOther || w.Header().Get("Location") != want {
+			t.Errorf("%s: %d to %q, want %q", ruta, w.Code, w.Header().Get("Location"), want)
+		}
+	}
+	if llamadas != 0 {
+		t.Errorf("resolving a location asked Wallapop %d times", llamadas)
+	}
+}
+
+func TestTheChosenPlaceIsSentAndNearestFirstIsOffered(t *testing.T) {
+	w, q := buscar(t, "/search?keywords=x&orden=cercanos&ubicacion=Bilbao+%28Vizcaya%29&distance_in_km=10", http.StatusOK, respuestaDePrueba)
+	if w.Code != http.StatusOK {
+		t.Fatalf("got %d", w.Code)
+	}
+	for clave, valor := range map[string]string{"latitude": "43.2633", "longitude": "-2.9286", "order_by": "closest", "distance_in_km": "10"} {
+		if q.Get(clave) != valor {
+			t.Errorf("%s = %q, want %q", clave, q.Get(clave), valor)
+		}
+	}
+	html := w.Body.String()
+	for _, texto := range []string{
+		`aria-current="true">Más cercanos`,
+		`Desde Bilbao (Vizcaya) · 10 km`,
+		`<input type="hidden" name="ubicacion" value="Bilbao (Vizcaya)">`,
+		`<input type="hidden" name="distance_in_km" value="10">`,
+		`name="ubicacion" value="Bilbao (Vizcaya)" maxlength="120"`,
+		`ubicacion=Bilbao&#43;%28Vizcaya%29`,
+		`Volver a Madrid`,
+	} {
+		if !strings.Contains(html, texto) {
+			t.Errorf("missing %s", texto)
+		}
+	}
+}
+
+func TestWithoutALocationTheDefaultPointIsSent(t *testing.T) {
+	w, q := buscar(t, "/search?keywords=x&distance_in_km=10", http.StatusOK, respuestaDePrueba)
+	if q.Get("latitude") != "40.4165" || q.Get("longitude") != "-3.70256" || q.Has("distance_in_km") {
+		t.Errorf("sent %v", q)
+	}
+	html := w.Body.String()
+	if strings.Contains(html, ">Más cercanos</a>") || !strings.Contains(html, "Desde Madrid, por defecto") || strings.Contains(html, `type="hidden" name="ubicacion"`) {
+		t.Error("nearest first and the radius wait for a chosen location")
+	}
+	_, q = buscar(t, "/search?keywords=x&orden=cercanos", http.StatusOK, respuestaDePrueba)
+	if q.Get("order_by") != "most_relevance" {
+		t.Errorf("nearest first without a location sent %q", q.Get("order_by"))
+	}
+}
+
+func TestTheIPLeavesOutTheCoordinates(t *testing.T) {
+	w, q := buscar(t, "/search?keywords=x&ubicacion=ip&orden=cercanos", http.StatusOK, respuestaDePrueba)
+	if q.Has("latitude") || q.Has("longitude") || q.Get("order_by") != "closest" {
+		t.Errorf("sent %v", q)
+	}
+	html := w.Body.String()
+	if !strings.Contains(html, "Desde la IP del servidor") || !strings.Contains(html, `value="ip" checked`) {
+		t.Error("the page should say the IP is used")
+	}
+}
+
+func TestOnlyRadiiWallapopTakesArePassedOn(t *testing.T) {
+	for radio, enviado := range map[string]string{"1": "1", "1000": "1000", "0": "", "2.5": "", "1001": "", "-3": "", "abc": "", "007": ""} {
+		_, q := buscar(t, "/search?keywords=x&ubicacion=48001&distance_in_km="+url.QueryEscape(radio), http.StatusOK, respuestaDePrueba)
+		if q.Get("distance_in_km") != enviado {
+			t.Errorf("%q sent %q", radio, q.Get("distance_in_km"))
+		}
+	}
+}
+
+func TestSeveralPlacesAreListedToChooseFrom(t *testing.T) {
+	llamadas := 0
+	wallapopDePrueba(t, func(w http.ResponseWriter, r *http.Request) { llamadas++ }, nil)
+	w := pedirRuta(t, "/search?keywords=x&ubicacion=La+Zarza&orden=cercanos&distance_in_km=20")
+	html := w.Body.String()
+	if w.Code != http.StatusOK || llamadas != 0 {
+		t.Fatalf("got %d, %d calls", w.Code, llamadas)
+	}
+	for _, texto := range []string{
+		"¿Qué «La Zarza»?",
+		`href="/search?distance_in_km=20&amp;keywords=x&amp;orden=cercanos&amp;ubicacion=La&#43;Zarza&#43;%28Badajoz%29">La Zarza (Badajoz)</a>`,
+		`href="/search?keywords=x">Buscar desde Madrid</a>`,
+	} {
+		if !strings.Contains(html, texto) {
+			t.Errorf("missing %s", texto)
+		}
+	}
+}
+
+func TestUnknownPlacesSaySo(t *testing.T) {
+	llamadas := 0
+	wallapopDePrueba(t, func(w http.ResponseWriter, r *http.Request) { llamadas++ }, nil)
+	w := pedirRuta(t, "/search?keywords=x&ubicacion=Zzzzzz&orden=caros")
+	html := w.Body.String()
+	if w.Code != http.StatusNotFound || llamadas != 0 || !strings.Contains(html, "No encuentro «Zzzzzz»") || !strings.Contains(html, `href="/search?keywords=x&amp;orden=caros">Volver a buscar`) {
+		t.Errorf("got %d, %d calls", w.Code, llamadas)
+	}
+}
+
+func TestAnotherLocationIsAnotherSearch(t *testing.T) {
+	paginasDePrueba(t)
+	clave := claveDe(t, pedirRuta(t, "/search?keywords=x&ubicacion=48001").Body.String())
+	if w := pedirRuta(t, "/search?keywords=x&ubicacion=48001&b="+clave+"&p=2"); w.Code != http.StatusOK {
+		t.Fatalf("its own page 2: %d", w.Code)
+	}
+	for _, ruta := range []string{
+		"/search?keywords=x&ubicacion=48002&b=" + clave + "&p=2",
+		"/search?keywords=x&b=" + clave + "&p=2",
+		"/search?keywords=x&ubicacion=48001&distance_in_km=5&b=" + clave + "&p=2",
+	} {
+		if w := pedirRuta(t, ruta); w.Code != http.StatusGone {
+			t.Errorf("%s: %d", ruta, w.Code)
+		}
+	}
+}

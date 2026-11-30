@@ -1,0 +1,15 @@
+{{ define "contenido" }}
+{{ with .Lugares }}
+<section class="aviso cristal">
+    <img class="aviso-icono" src="{{ estatico "arte/tierra.svg" }}" alt="">
+    <h1>¿Qué «{{ .Texto }}»?</h1>
+    <p>Hay varios lugares con ese nombre. Elige desde cuál buscar:</p>
+    <ul class="lista-lugares">
+        {{ range .Opciones }}<li><a class="orden" href="{{ .Enlace }}">{{ .Nombre }}</a></li>
+        {{ end }}
+    </ul>
+    {{ if .Mas }}<p class="tenue">Hay más. Para afinar, añade la provincia, como en «San Miguel, Asturias», o usa el código postal.</p>{{ end }}
+</section>
+{{ end }}
+<p class="volver-lugares"><a class="boton" href="{{ .Volver }}">Buscar desde Madrid</a></p>
+{{ end }}

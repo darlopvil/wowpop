@@ -28,14 +28,6 @@ const (
 	limiteRespuesta = 2 << 20
 )
 
-// Puerta del Sol, Madrid. It is what the website sends when "Madrid" is
-// chosen as the location, and wowpop sends it until the user picks one, so
-// Wallapop never locates anyone by IP unasked.
-const (
-	latitudPorDefecto  = 40.4165
-	longitudPorDefecto = -3.70256
-)
-
 type clienteWallapop struct {
 	http *http.Client
 	// api serves searches, filters and a seller's items; web serves the
@@ -136,25 +128,33 @@ func (c *clienteWallapop) pedirHTML(ctx context.Context, direccion string) (resp
 
 // urlBusqueda is a new search with the parameters the website sends. Only
 // the organic results are asked for: never the "similar items" filler.
-// orden is one of the website's order_by values, most_relevance by default.
-func (c *clienteWallapop) urlBusqueda(palabras, orden string, latitud, longitud float64) string {
-	return c.urlBusquedaID(palabras, orden, nuevoUUID(), latitud, longitud, nil)
+// orden is one of the website's order_by values, most_relevance by default,
+// and donde the point to search from (see lugares.go).
+func (c *clienteWallapop) urlBusqueda(palabras, orden string, donde *punto) string {
+	return c.urlBusquedaID(palabras, orden, nuevoUUID(), donde, 0, nil)
 }
 
 // urlBusquedaID is urlBusqueda with a given search_id, so going back to the
-// first page of a search is the same search for Wallapop, not a new one, and
-// with filters (already checked by leerFiltros).
-func (c *clienteWallapop) urlBusquedaID(palabras, orden, id string, latitud, longitud float64, filtros url.Values) string {
+// first page of a search is the same search for Wallapop, not a new one,
+// with a radius in km (0 for none) and with filters (already checked by
+// leerFiltros). Without a point, no coordinates are sent and Wallapop
+// places the IP the request comes from.
+func (c *clienteWallapop) urlBusquedaID(palabras, orden, id string, donde *punto, radio int, filtros url.Values) string {
 	q := url.Values{
 		"keywords":       {palabras},
 		"source":         {"search_box"},
 		"order_by":       {orden},
 		"search_id":      {id},
-		"latitude":       {strconv.FormatFloat(latitud, 'f', -1, 64)},
-		"longitude":      {strconv.FormatFloat(longitud, 'f', -1, 64)},
 		"search_country": {"ES"},
 		"search_section": {"organic_search_results"},
 		"section_type":   {"keyword_search"},
+	}
+	if donde != nil {
+		q.Set("latitude", strconv.FormatFloat(donde.Lat, 'f', -1, 64))
+		q.Set("longitude", strconv.FormatFloat(donde.Lon, 'f', -1, 64))
+	}
+	if radio > 0 {
+		q.Set("distance_in_km", strconv.Itoa(radio))
 	}
 	for k, v := range filtros {
 		q[k] = v
@@ -163,12 +163,13 @@ func (c *clienteWallapop) urlBusquedaID(palabras, orden, id string, latitud, lon
 }
 
 // urlFiltros is the list of filters the website offers for a search, which
-// depends on its category.
-func (c *clienteWallapop) urlFiltros(palabras string, filtros url.Values, latitud, longitud float64) string {
+// depends on its category, not on where it is made from: it is always
+// asked for from the default point, and kept for every location.
+func (c *clienteWallapop) urlFiltros(palabras string, filtros url.Values) string {
 	q := url.Values{
 		"keywords":  {palabras},
-		"latitude":  {strconv.FormatFloat(latitud, 'f', -1, 64)},
-		"longitude": {strconv.FormatFloat(longitud, 'f', -1, 64)},
+		"latitude":  {strconv.FormatFloat(puntoPorDefecto.Lat, 'f', -1, 64)},
+		"longitude": {strconv.FormatFloat(puntoPorDefecto.Lon, 'f', -1, 64)},
 	}
 	for _, k := range []string{"category_id", "subcategory_ids"} {
 		if v := filtros.Get(k); v != "" {
