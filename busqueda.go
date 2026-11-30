@@ -89,7 +89,9 @@ type articuloBusqueda struct {
 
 // resultadosBusqueda is what the search template shows.
 type resultadosBusqueda struct {
-	Palabras  string
+	Palabras string
+	// Filtros is the fold-out filters form.
+	Filtros   *vistaFiltros
 	Ordenes   []opcionOrden
 	Articulos []tarjeta
 	Paginacion
@@ -138,12 +140,18 @@ func paginaBusqueda(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	clave, orden := q.Get("orden"), ordenes[0]
-	for _, o := range ordenes {
-		if o.clave == clave {
-			orden = o
-		}
+	orden := ordenDe(q.Get("orden"))
+	filtros := leerFiltros(q)
+	// The filters form sends every box, empty or not: go to the clean
+	// address of what it asks for, a new search.
+	if q.Has("panel") {
+		wallapop.podarSubcategoria(filtros)
+		http.Redirect(w, r, enlaceBusqueda(palabras, orden.clave, filtros, "", 0), http.StatusSeeOther)
+		return
 	}
+	// What the search is, for the store of pages: the same words with other
+	// filters are another search.
+	huella := palabras + "\n" + filtros.Encode()
 
 	// A known search opens the page asked for; anything else is a new
 	// search, from its first page.
@@ -153,17 +161,17 @@ func paginaBusqueda(w http.ResponseWriter, r *http.Request) {
 	}
 	token, id, conocida := "", "", false
 	if reClave.MatchString(clave) {
-		token, id, _, conocida = busquedas.pagina(clave, palabras, orden.clave, n)
+		token, id, _, conocida = busquedas.pagina(clave, huella, orden.clave, n)
 	}
 	if !conocida {
 		if clave != "" && n > 1 {
-			resultadosCaducados(w, palabras, orden.clave)
+			resultadosCaducados(w, palabras, orden.clave, filtros)
 			return
 		}
 		n, id = 1, nuevoUUID()
-		clave = busquedas.crear(palabras, orden.clave, id)
+		clave = busquedas.crear(huella, orden.clave, id)
 	}
-	direccion := wallapop.urlBusquedaID(palabras, orden.api, id, latitudPorDefecto, longitudPorDefecto)
+	direccion := wallapop.urlBusquedaID(palabras, orden.api, id, latitudPorDefecto, longitudPorDefecto, filtros)
 	if n > 1 {
 		direccion = wallapop.urlSiguiente(token)
 	}
@@ -182,7 +190,7 @@ func paginaBusqueda(w http.ResponseWriter, r *http.Request) {
 		return
 	case n > 1 && res.Estado >= 400 && res.Estado < 500:
 		// The usual reason is a token older than a day.
-		resultadosCaducados(w, palabras, orden.clave)
+		resultadosCaducados(w, palabras, orden.clave, filtros)
 		return
 	case res.Estado != http.StatusOK:
 		log.Printf("search: Wallapop answered %d", res.Estado)
@@ -190,11 +198,14 @@ func paginaBusqueda(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	vista := &resultadosBusqueda{Palabras: palabras}
+	vista := &resultadosBusqueda{
+		Palabras: palabras,
+		Filtros:  panelFiltros(ctx, palabras, orden.clave, filtros),
+	}
 	for _, o := range ordenes {
 		vista.Ordenes = append(vista.Ordenes, opcionOrden{
 			Nombre: o.nombre,
-			Enlace: enlaceBusqueda(palabras, o.clave, "", 0),
+			Enlace: enlaceBusqueda(palabras, o.clave, filtros, "", 0),
 			Activa: o.clave == orden.clave,
 		})
 	}
@@ -205,7 +216,7 @@ func paginaBusqueda(w http.ResponseWriter, r *http.Request) {
 	if t := datos.Meta.NextPage; t != "" && len(vista.Articulos) > 0 && tokenValido(t) {
 		total = busquedas.anotar(clave, n, t)
 	}
-	vista.Paginacion = paginar(n, total, func(i int) string { return enlaceBusqueda(palabras, orden.clave, clave, i) })
+	vista.Paginacion = paginar(n, total, func(i int) string { return enlaceBusqueda(palabras, orden.clave, filtros, clave, i) })
 
 	titulo := "«" + palabras + "»"
 	if n > 1 {
@@ -243,12 +254,12 @@ func paginar(n, total int, enlace func(int) string) Paginacion {
 	return p
 }
 
-func resultadosCaducados(w http.ResponseWriter, palabras, orden string) {
+func resultadosCaducados(w http.ResponseWriter, palabras, orden string, filtros url.Values) {
 	renderizar(w, http.StatusGone, "error", datosPagina{
 		Titulo:   "Resultados caducados",
 		Mensaje:  "Esta página de resultados ha caducado. Vuelve a buscar para verla al día.",
 		Consulta: palabras,
-		Volver:   enlaceBusqueda(palabras, orden, "", 0),
+		Volver:   enlaceBusqueda(palabras, orden, filtros, "", 0),
 	})
 }
 
@@ -260,10 +271,17 @@ func errorWallapop(w http.ResponseWriter, palabras string) {
 	})
 }
 
-// enlaceBusqueda links a search in an order and, with a key, one of its
-// pages; without a key, a new search.
-func enlaceBusqueda(palabras, orden, clave string, n int) string {
+// enlaceBusqueda links a search in an order, with its filters and, with a
+// key, one of its pages; without a key, a new search.
+func enlaceBusqueda(palabras, orden string, filtros url.Values, clave string, n int) string {
+	return "/search?" + consultaBusqueda(palabras, orden, filtros, clave, n).Encode()
+}
+
+func consultaBusqueda(palabras, orden string, filtros url.Values, clave string, n int) url.Values {
 	q := url.Values{"keywords": {palabras}}
+	for k, v := range filtros {
+		q[k] = v
+	}
 	if orden != "" {
 		q.Set("orden", orden)
 	}
@@ -271,7 +289,17 @@ func enlaceBusqueda(palabras, orden, clave string, n int) string {
 		q.Set("b", clave)
 		q.Set("p", strconv.Itoa(n))
 	}
-	return "/search?" + q.Encode()
+	return q
+}
+
+// ordenDe is the order with that key, relevance if there is none.
+func ordenDe(clave string) struct{ clave, nombre, api string } {
+	for _, o := range ordenes {
+		if o.clave == clave {
+			return o
+		}
+	}
+	return ordenes[0]
 }
 
 func nuevaTarjeta(a articuloBusqueda) tarjeta {

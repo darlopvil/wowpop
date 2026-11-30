@@ -8,6 +8,7 @@
             {{ end }}
         </nav>
     </div>
+    {{ with .Filtros }}{{ template "panel-filtros" . }}{{ end }}
     {{ if .Articulos }}
     {{ template "tarjetas" .Articulos }}
     {{ else }}

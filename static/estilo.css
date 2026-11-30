@@ -424,6 +424,11 @@ h1, h2, h3 {
     gap: .4rem;
 }
 
+.orden-filtros-activos {
+    border-color: var(--hoja);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .18), 0 0 10px rgba(139, 220, 74, .35);
+}
+
 .orden {
     padding: .3em .95em;
     border: 1px solid var(--cristal-borde);
@@ -578,6 +583,117 @@ h1, h2, h3 {
 .paginas .orden { min-width: 2.4em; text-align: center; }
 
 .paginas-hueco { color: var(--tenue); }
+
+/* ---------- filters ---------- */
+
+/* The filters button and, open, the form under it across the whole width. */
+.barra-filtros {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: .5rem;
+    margin-top: .9rem;
+}
+
+.panel-filtros[open] { flex-basis: 100%; }
+
+.panel-filtros[open] ~ .quitar-filtros { display: none; }
+
+.panel-filtros summary {
+    display: inline-block;
+    list-style: none;
+    cursor: pointer;
+    user-select: none;
+}
+
+.panel-filtros summary::-webkit-details-marker { display: none; }
+
+.panel-filtros summary::after { content: " ▾"; }
+
+.panel-filtros[open] summary::after { content: " ▴"; }
+
+.panel-filtros[open] summary {
+    color: #fff;
+    background: rgba(255, 255, 255, .13);
+}
+
+.formulario-filtros {
+    display: grid;
+    gap: 1rem;
+    margin-top: .7rem;
+    padding: 1.2rem 1.4rem;
+}
+
+.grupo-filtro {
+    margin: 0;
+    padding: .8rem 1rem 1rem;
+    border: 1px solid var(--cristal-borde);
+    border-radius: 12px;
+    background: rgba(0, 0, 0, .14);
+}
+
+.grupo-filtro legend {
+    padding: 0 .4rem;
+    font-weight: 600;
+}
+
+.opciones {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .4rem;
+}
+
+/* Each option is a pill; the checked one lights up like the active order. */
+.opcion {
+    display: inline-flex;
+    align-items: center;
+    gap: .4rem;
+    padding: .3em .9em;
+    border: 1px solid var(--cristal-borde);
+    border-radius: 999px;
+    font-size: .9rem;
+    cursor: pointer;
+    background: rgba(255, 255, 255, .06);
+}
+
+.opcion:hover { background: rgba(255, 255, 255, .12); }
+
+.opcion:has(input:checked) {
+    border-color: var(--aqua);
+    background: rgba(19, 193, 172, .22);
+    box-shadow: 0 0 10px rgba(46, 230, 207, .3);
+}
+
+.opcion input { accent-color: var(--aqua); margin: 0; }
+
+.categorias, .precios {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .6rem 1rem;
+}
+
+.formulario-filtros select,
+.formulario-filtros input[type="number"] {
+    padding: .45em .9em;
+    border: 1px solid var(--cristal-borde);
+    border-radius: 999px;
+    font: 1rem var(--letra);
+    color: var(--texto);
+    background: linear-gradient(180deg, rgba(0, 0, 0, .35), rgba(0, 0, 0, .18));
+    box-shadow: inset 0 2px 6px rgba(0, 0, 0, .5);
+}
+
+.formulario-filtros input[type="number"] { width: 8.5em; }
+
+.formulario-filtros select option { color: var(--texto); background: var(--abismo); }
+
+.filtros-acciones {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .6rem;
+}
 
 /* ---------- listing ---------- */
 

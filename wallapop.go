@@ -47,6 +47,12 @@ type clienteWallapop struct {
 	// carry; see datosweb.go.
 	mu      sync.Mutex
 	buildID string
+
+	// The category tree and the filter list of each category, kept for a
+	// day (filtros.go).
+	categorias     []categoria
+	categoriasHora time.Time
+	listasFiltros  map[string]listaFiltros
 }
 
 var wallapop = nuevoCliente("https://api.wallapop.com", "https://es.wallapop.com")
@@ -132,12 +138,13 @@ func (c *clienteWallapop) pedirHTML(ctx context.Context, direccion string) (resp
 // the organic results are asked for: never the "similar items" filler.
 // orden is one of the website's order_by values, most_relevance by default.
 func (c *clienteWallapop) urlBusqueda(palabras, orden string, latitud, longitud float64) string {
-	return c.urlBusquedaID(palabras, orden, nuevoUUID(), latitud, longitud)
+	return c.urlBusquedaID(palabras, orden, nuevoUUID(), latitud, longitud, nil)
 }
 
 // urlBusquedaID is urlBusqueda with a given search_id, so going back to the
-// first page of a search is the same search for Wallapop, not a new one.
-func (c *clienteWallapop) urlBusquedaID(palabras, orden, id string, latitud, longitud float64) string {
+// first page of a search is the same search for Wallapop, not a new one, and
+// with filters (already checked by leerFiltros).
+func (c *clienteWallapop) urlBusquedaID(palabras, orden, id string, latitud, longitud float64, filtros url.Values) string {
 	q := url.Values{
 		"keywords":       {palabras},
 		"source":         {"search_box"},
@@ -149,7 +156,31 @@ func (c *clienteWallapop) urlBusquedaID(palabras, orden, id string, latitud, lon
 		"search_section": {"organic_search_results"},
 		"section_type":   {"keyword_search"},
 	}
+	for k, v := range filtros {
+		q[k] = v
+	}
 	return c.api + "/api/v3/search/section?" + q.Encode()
+}
+
+// urlFiltros is the list of filters the website offers for a search, which
+// depends on its category.
+func (c *clienteWallapop) urlFiltros(palabras string, filtros url.Values, latitud, longitud float64) string {
+	q := url.Values{
+		"keywords":  {palabras},
+		"latitude":  {strconv.FormatFloat(latitud, 'f', -1, 64)},
+		"longitude": {strconv.FormatFloat(longitud, 'f', -1, 64)},
+	}
+	for _, k := range []string{"category_id", "subcategory_ids"} {
+		if v := filtros.Get(k); v != "" {
+			q.Set(k, v)
+		}
+	}
+	return c.api + "/api/v3/search/filters/regular-filters?" + q.Encode()
+}
+
+// urlCategorias is the whole category tree, about 240 KB.
+func (c *clienteWallapop) urlCategorias() string {
+	return c.api + "/api/v3/categories"
 }
 
 // urlSiguiente is the next page of a search. The token, meta.next_page of

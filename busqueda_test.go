@@ -27,12 +27,26 @@ const respuestaDePrueba = `{"data":{"section":{"type":"organic_search_results","
  "location":{"city":""},"shipping":{},"bump":{},"has_warranty":{"flag":false},"web_slug":"cartucho-3"}
 ]}},"meta":{"next_page":"eyJhbGciOiJIUzI1NiJ9.eyJzIjoiZyJ9.c2lnbmF0dXJl"}}`
 
+// esBusqueda tells a search request from the filter list and the category
+// tree that search pages also ask for (once a day); fake APIs answer those
+// with nothing and leave them out of what they record.
+func esBusqueda(w http.ResponseWriter, r *http.Request) bool {
+	if r.URL.Path == "/api/v3/search/section" {
+		return true
+	}
+	_, _ = w.Write([]byte("{}"))
+	return false
+}
+
 // buscar runs /search against a fake API and returns the page and the query
-// the API received.
+// the search received.
 func buscar(t *testing.T, ruta string, estado int, cuerpo string) (*httptest.ResponseRecorder, url.Values) {
 	t.Helper()
 	var recibida url.Values
 	wallapopDePrueba(t, func(w http.ResponseWriter, r *http.Request) {
+		if !esBusqueda(w, r) {
+			return
+		}
 		recibida = r.URL.Query()
 		w.WriteHeader(estado)
 		_, _ = w.Write([]byte(cuerpo))
@@ -158,6 +172,9 @@ func paginasDePrueba(t *testing.T) *[]url.Values {
 	t.Helper()
 	recibidas := &[]url.Values{}
 	wallapopDePrueba(t, func(w http.ResponseWriter, r *http.Request) {
+		if !esBusqueda(w, r) {
+			return
+		}
 		q := r.URL.Query()
 		*recibidas = append(*recibidas, q)
 		n := 1
@@ -301,6 +318,9 @@ func TestBadTokensFromWallapopAreNeverSentBack(t *testing.T) {
 func TestExpiredTokensExplainWhy(t *testing.T) {
 	paso := 0
 	wallapopDePrueba(t, func(w http.ResponseWriter, r *http.Request) {
+		if !esBusqueda(w, r) {
+			return
+		}
 		paso++
 		if paso > 1 {
 			w.WriteHeader(http.StatusBadRequest)

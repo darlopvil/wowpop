@@ -1,0 +1,63 @@
+{{/* panel-filtros: the fold-out filters form of a search, from a
+     vistaFiltros. A <details> opens and closes it without a script; the
+     form is a plain GET back to the search. */}}
+{{ define "panel-filtros" }}
+<div class="barra-filtros">
+    <details class="panel-filtros">
+        <summary class="orden orden-filtros{{ if .Numero }} orden-filtros-activos{{ end }}">Filtros{{ if .Numero }} · {{ .Numero }}{{ end }}</summary>
+        <form class="formulario-filtros cristal" action="/search" method="get">
+            <input type="hidden" name="keywords" value="{{ .Palabras }}">
+            {{ if .Orden }}<input type="hidden" name="orden" value="{{ .Orden }}">{{ end }}
+            <input type="hidden" name="panel" value="1">
+
+            {{ if .Categorias }}
+            <fieldset class="grupo-filtro">
+                <legend>Categoría</legend>
+                <div class="categorias">
+                    <select name="category_id" aria-label="Categoría">
+                        <option value="">Todas las categorías</option>
+                        {{ range .Categorias }}<option value="{{ .Valor }}"{{ if .Elegida }} selected{{ end }}>{{ .Nombre }}</option>
+                        {{ end }}
+                    </select>
+                    {{ if .Subcategorias }}
+                    <select name="subcategory_ids" aria-label="Subcategoría">
+                        <option value="">Toda la categoría</option>
+                        {{ range .Subcategorias }}<option value="{{ .Valor }}"{{ if .Elegida }} selected{{ end }}>{{ .Nombre }}</option>
+                        {{ end }}
+                    </select>
+                    {{ else }}<span class="tenue">Cada categoría tiene sus propios filtros: elígela y aplica.</span>{{ end }}
+                </div>
+            </fieldset>
+            {{ end }}
+
+            {{ range .Grupos }}
+            <fieldset class="grupo-filtro">
+                <legend>{{ .Titulo }}</legend>
+                {{ if eq .Tipo "toggle" }}
+                <label class="opcion"><input type="checkbox" name="{{ .Param }}" value="true"{{ if .Activo }} checked{{ end }}> {{ .Etiqueta }}</label>
+                {{ else if eq .Tipo "precio" }}
+                <div class="precios">
+                    <label>Desde <input type="number" name="{{ .ParamMin }}" value="{{ .Min }}" min="0" step="any" inputmode="decimal" placeholder="0"> €</label>
+                    <label>hasta <input type="number" name="{{ .ParamMax }}" value="{{ .Max }}" min="0" step="any" inputmode="decimal" placeholder="sin límite"> €</label>
+                </div>
+                {{ else }}
+                <div class="opciones">
+                    {{ $param := .Param }}{{ $multiple := .Multiple }}
+                    {{ if not $multiple }}<label class="opcion"><input type="radio" name="{{ $param }}" value=""{{ if not .HayElegida }} checked{{ end }}> Cualquiera</label>{{ end }}
+                    {{ range .Opciones }}<label class="opcion"{{ with .Descripcion }} title="{{ . }}"{{ end }}><input type="{{ if $multiple }}checkbox{{ else }}radio{{ end }}" name="{{ $param }}" value="{{ .Valor }}"{{ if .Elegida }} checked{{ end }}> {{ .Nombre }}</label>
+                    {{ end }}
+                </div>
+                {{ end }}
+            </fieldset>
+            {{ end }}
+            {{ if .Falta }}<p class="tenue">Ahora mismo Wallapop no da el resto de filtros; prueba de nuevo en un rato.</p>{{ end }}
+
+            <div class="filtros-acciones">
+                <button class="boton" type="submit">Aplicar filtros</button>
+                {{ if .Numero }}<a class="orden" href="{{ .Quitar }}">Quitar filtros</a>{{ end }}
+            </div>
+        </form>
+    </details>
+    {{ if .Numero }}<a class="orden quitar-filtros" href="{{ .Quitar }}">Quitar filtros</a>{{ end }}
+</div>
+{{ end }}

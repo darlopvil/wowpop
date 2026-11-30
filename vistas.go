@@ -32,10 +32,10 @@ var funciones = template.FuncMap{
 }
 
 // Each page is parsed into its own set together with the base template and
-// the shared pieces (tarjetas.html), because every page defines the same
+// the shared pieces (tarjetas.html, filtros.html), because every page defines the same
 // "contenido" block.
 func cargarPlantilla(pagina string) *template.Template {
-	archivos := []string{"templates/base.html", "templates/tarjetas.html", "templates/" + pagina + ".html"}
+	archivos := []string{"templates/base.html", "templates/tarjetas.html", "templates/filtros.html", "templates/" + pagina + ".html"}
 	return template.Must(template.New("base.html").Funcs(funciones).ParseFS(plantillasFS, archivos...))
 }
 
