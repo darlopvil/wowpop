@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log"
 	"math"
 	"net/http"
@@ -70,8 +71,9 @@ func tokenValido(t string) bool {
 	return len(t) <= limiteToken && reToken.MatchString(t)
 }
 
-// What wowpop reads from a search answer. Fields it does not show, such as
-// the seller's coordinates, are not even decoded.
+// What wowpop reads from a search answer. The date and the coordinates are
+// only read to sort small result sets (see buscarPagina); the coordinates
+// never reach a page.
 type respuestaBusqueda struct {
 	Data struct {
 		Section struct {
@@ -109,8 +111,14 @@ type articuloBusqueda struct {
 		Type string `json:"type"`
 	} `json:"bump"`
 	Location struct {
-		City string `json:"city"`
+		City      string   `json:"city"`
+		Latitude  *float64 `json:"latitude"`
+		Longitude *float64 `json:"longitude"`
 	} `json:"location"`
+	// CreatedAt is in milliseconds. It is what Wallapop sorts "newest" by:
+	// in 110 results sorted that way it was never out of order, while
+	// modified_at was 27 times.
+	CreatedAt int64 `json:"created_at"`
 }
 
 // consulta is everything that makes a search, all of it carried by its
@@ -181,6 +189,8 @@ type resultadosBusqueda struct {
 	Ubicacion *vistaUbicacion
 	Ordenes   []opcionOrden
 	Articulos []tarjeta
+	// Todos says these are all the results, sorted by wowpop.
+	Todos bool
 	Paginacion
 }
 
@@ -272,29 +282,17 @@ func paginaBusqueda(w http.ResponseWriter, r *http.Request) {
 		n, id = 1, nuevoUUID()
 		clave = busquedas.crear(c.huella(), c.orden, id)
 	}
-	direccion := wallapop.urlBusquedaID(palabras, orden.api, id, c.lugar.Punto, c.radio, c.filtros)
-	if n > 1 {
-		direccion = wallapop.urlSiguiente(token)
-	}
-
-	ctx, cancelar := context.WithTimeout(r.Context(), 15*time.Second)
+	// A sorted page may take several requests; the context stays within
+	// the server's 30 s to write the answer.
+	ctx, cancelar := context.WithTimeout(r.Context(), 25*time.Second)
 	defer cancelar()
-	res, err := wallapop.pedirJSON(ctx, direccion)
-	var datos respuestaBusqueda
-	if err == nil && res.Estado == http.StatusOK {
-		err = json.Unmarshal(res.Cuerpo, &datos)
-	}
+	pagina, err := buscarPagina(ctx, c, orden, id, token, n, clave)
 	switch {
-	case err != nil:
-		log.Printf("search: %v", err)
-		errorWallapop(w, palabras)
-		return
-	case n > 1 && res.Estado >= 400 && res.Estado < 500:
-		// The usual reason is a token older than a day.
+	case errors.Is(err, errCaducada):
 		resultadosCaducados(w, c)
 		return
-	case res.Estado != http.StatusOK:
-		log.Printf("search: Wallapop answered %d", res.Estado)
+	case err != nil:
+		log.Printf("search: %v", err)
 		errorWallapop(w, palabras)
 		return
 	}
@@ -316,12 +314,16 @@ func paginaBusqueda(w http.ResponseWriter, r *http.Request) {
 			Activa: o.clave == c.orden,
 		})
 	}
-	for _, a := range datos.Data.Section.Items {
+	for _, a := range pagina.articulos {
 		vista.Articulos = append(vista.Articulos, nuevaTarjeta(a))
 	}
 	total := busquedas.conocidas(clave)
-	if t := datos.Meta.NextPage; t != "" && len(vista.Articulos) > 0 && tokenValido(t) {
-		total = busquedas.anotar(clave, n, t)
+	switch {
+	case pagina.local:
+		vista.Todos, total = true, 1
+	case pagina.siguiente != "":
+		// Even an empty page has a next one while Wallapop says so.
+		total = busquedas.anotar(clave, n, pagina.siguiente)
 	}
 	vista.Paginacion = paginar(n, total, func(i int) string { return c.enlace(clave, i) })
 
@@ -335,6 +337,142 @@ func paginaBusqueda(w http.ResponseWriter, r *http.Request) {
 		Ocultos:    ocultosCabecera(c),
 		Resultados: vista,
 	})
+}
+
+// Sorted orders. By relevance, each next_page of Wallapop is 40 more
+// results. Sorted any other way it is the next band of the sort key: one
+// euro of price, one day of "newest". Bands are often empty, so a page per
+// band shows empty pages, and for uncommon searches nothing at all. Two
+// things fix it, measured on an uncommon search (13 results) and a common
+// one (hundreds):
+//
+//   - Small result sets are asked for by relevance and sorted by wowpop:
+//     the uncommon search came whole in one request by relevance, while
+//     sorted it took 16 requests or more of bands holding 0 or 1 item.
+//   - Big ones keep Wallapop's order, and a page gathers bands until it has
+//     as many results as a page by relevance, within a cap of requests.
+const (
+	// paginasLocales is how many pages by relevance are asked for first:
+	// when the results end within them (up to about 80), they are sorted
+	// by wowpop and shown together, for at most two requests. A big search
+	// pays them once: it is then remembered as big.
+	paginasLocales = 2
+	// minArticulos is what a page of a sorted order gathers: a page by
+	// relevance. Bands are never split, so a page may hold more.
+	minArticulos = 40
+	// maxFranjas caps the bands asked for one page: what the first page of
+	// "Más caros" needed for the common search, the most measured.
+	maxFranjas = 8
+)
+
+// errCaducada is a later page whose token Wallapop no longer takes.
+var errCaducada = errors.New("the page token has expired")
+
+// paginaWallapop is what a page of wowpop shows. siguiente opens the next
+// one, empty at the end; local says these are all the results, sorted by
+// wowpop.
+type paginaWallapop struct {
+	articulos []articuloBusqueda
+	siguiente string
+	local     bool
+}
+
+// buscarPagina gets page n of a search: from its start for page 1, from
+// token for later ones.
+func buscarPagina(ctx context.Context, c consulta, orden struct{ clave, nombre, api string }, id, token string, n int, clave string) (paginaWallapop, error) {
+	if orden.clave != "" && n == 1 && !busquedas.esGrande(clave) && ordenableAqui(c, orden.clave) {
+		articulos, todos, err := pedirFranjas(ctx, wallapop.urlBusquedaID(c.palabras, ordenes[0].api, nuevoUUID(), c.lugar.Punto, c.radio, c.filtros), paginasLocales, math.MaxInt, false)
+		if err != nil {
+			return paginaWallapop{}, err
+		}
+		if todos.siguiente == "" {
+			ordenarAqui(articulos, c, orden.clave)
+			return paginaWallapop{articulos: articulos, local: true}, nil
+		}
+		busquedas.marcarGrande(clave)
+	}
+
+	direccion := wallapop.urlBusquedaID(c.palabras, orden.api, id, c.lugar.Punto, c.radio, c.filtros)
+	if n > 1 {
+		direccion = wallapop.urlSiguiente(token)
+	}
+	limite, minimo := 1, 0
+	if orden.clave != "" {
+		limite, minimo = maxFranjas, minArticulos
+	}
+	articulos, p, err := pedirFranjas(ctx, direccion, limite, minimo, n > 1)
+	p.articulos = articulos
+	return p, err
+}
+
+// pedirFranjas asks for a page and the ones after it, up to limite
+// requests, until it has minimo results or there are no more. It returns
+// them together with the token of the next. With caduca, a 4xx on the
+// first request means its token has expired.
+func pedirFranjas(ctx context.Context, direccion string, limite, minimo int, caduca bool) ([]articuloBusqueda, paginaWallapop, error) {
+	var articulos []articuloBusqueda
+	// pendiente is the token of the band being asked for: if it fails
+	// after others came, the next page starts again from it.
+	pendiente := ""
+	for i := 0; i < limite; i++ {
+		res, err := wallapop.pedirJSON(ctx, direccion)
+		var datos respuestaBusqueda
+		if err == nil && res.Estado == http.StatusOK {
+			err = json.Unmarshal(res.Cuerpo, &datos)
+		}
+		switch {
+		case err != nil && i > 0:
+			// What came so far is still good; the next page tries again.
+			log.Printf("search band: %v", err)
+			return articulos, paginaWallapop{siguiente: pendiente}, nil
+		case err != nil:
+			return nil, paginaWallapop{}, err
+		case res.Estado >= 400 && res.Estado < 500 && caduca && i == 0:
+			// The usual reason is a token older than a day.
+			return nil, paginaWallapop{}, errCaducada
+		case res.Estado != http.StatusOK && i > 0:
+			log.Printf("search band: Wallapop answered %d", res.Estado)
+			return articulos, paginaWallapop{siguiente: pendiente}, nil
+		case res.Estado != http.StatusOK:
+			return nil, paginaWallapop{}, errEstado(res.Estado)
+		}
+		articulos = append(articulos, datos.Data.Section.Items...)
+		t := datos.Meta.NextPage
+		if t == "" || !tokenValido(t) {
+			return articulos, paginaWallapop{}, nil
+		}
+		if len(articulos) >= minimo || i == limite-1 {
+			return articulos, paginaWallapop{siguiente: t}, nil
+		}
+		direccion, pendiente = wallapop.urlSiguiente(t), t
+	}
+	return articulos, paginaWallapop{}, nil
+}
+
+// ordenableAqui says wowpop can sort the results itself: by distance only
+// from a known point, not from the instance's IP.
+func ordenableAqui(c consulta, orden string) bool {
+	return orden != ordenCercanos || c.lugar.Punto != nil
+}
+
+// ordenarAqui sorts results the way Wallapop's order would. Ties keep
+// their order by relevance.
+func ordenarAqui(a []articuloBusqueda, c consulta, orden string) {
+	distancia := func(x articuloBusqueda) float64 {
+		if x.Location.Latitude == nil || x.Location.Longitude == nil || c.lugar.Punto == nil {
+			return math.Inf(1)
+		}
+		return distanciaKm(*c.lugar.Punto, punto{*x.Location.Latitude, *x.Location.Longitude})
+	}
+	menor := map[string]func(x, y articuloBusqueda) bool{
+		"baratos":     func(x, y articuloBusqueda) bool { return x.Price.Amount < y.Price.Amount },
+		"caros":       func(x, y articuloBusqueda) bool { return x.Price.Amount > y.Price.Amount },
+		"nuevos":      func(x, y articuloBusqueda) bool { return x.CreatedAt > y.CreatedAt },
+		ordenCercanos: func(x, y articuloBusqueda) bool { return distancia(x) < distancia(y) },
+	}[orden]
+	if menor != nil {
+		sort.SliceStable(a, func(i, j int) bool { return menor(a[i], a[j]) })
+	}
 }
 
 // ocultosCabecera keeps the location and the radius when a new search is

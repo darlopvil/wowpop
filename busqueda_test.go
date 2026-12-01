@@ -39,7 +39,8 @@ func esBusqueda(w http.ResponseWriter, r *http.Request) bool {
 }
 
 // buscar runs /search against a fake API and returns the page and the query
-// the search received.
+// that started the search: the last one without a next_page, which for a
+// big sorted search is the sorted one after the look by relevance.
 func buscar(t *testing.T, ruta string, estado int, cuerpo string) (*httptest.ResponseRecorder, url.Values) {
 	t.Helper()
 	var recibida url.Values
@@ -47,7 +48,9 @@ func buscar(t *testing.T, ruta string, estado int, cuerpo string) (*httptest.Res
 		if !esBusqueda(w, r) {
 			return
 		}
-		recibida = r.URL.Query()
+		if q := r.URL.Query(); !q.Has("next_page") {
+			recibida = q
+		}
 		w.WriteHeader(estado)
 		_, _ = w.Write([]byte(cuerpo))
 	}, nil)
@@ -132,9 +135,17 @@ func TestOverlongSearchesAreRefused(t *testing.T) {
 }
 
 func TestNoResultsSaysSo(t *testing.T) {
-	w, _ := buscar(t, "/search?keywords=zzzz", http.StatusOK, `{"data":{"section":{"items":[]}},"meta":{"next_page":"a.b.c"}}`)
+	w, _ := buscar(t, "/search?keywords=zzzz", http.StatusOK, `{"data":{"section":{"items":[]}},"meta":{}}`)
 	html := w.Body.String()
 	if w.Code != http.StatusOK || !strings.Contains(html, "Sin resultados") || strings.Contains(html, "Siguiente") {
+		t.Fatalf("got %d", w.Code)
+	}
+}
+
+func TestAnEmptyPageStillLeadsToTheNext(t *testing.T) {
+	w, _ := buscar(t, "/search?keywords=zzzz", http.StatusOK, `{"data":{"section":{"items":[]}},"meta":{"next_page":"a.b.c"}}`)
+	html := w.Body.String()
+	if w.Code != http.StatusOK || strings.Contains(html, "Sin resultados") || !strings.Contains(html, "Página vacía") || !strings.Contains(html, `rel="next"`) {
 		t.Fatalf("got %d", w.Code)
 	}
 }
@@ -459,6 +470,171 @@ func TestAnotherLocationIsAnotherSearch(t *testing.T) {
 	} {
 		if w := pedirRuta(t, ruta); w.Code != http.StatusGone {
 			t.Errorf("%s: %d", ruta, w.Code)
+		}
+	}
+}
+
+// franjaDePrueba makes n items called <prefijo><i>.
+func franjaDePrueba(prefijo string, n int) string {
+	var partes []string
+	for i := 0; i < n; i++ {
+		partes = append(partes, fmt.Sprintf(`{"title":"%s%d","web_slug":"s%d"}`, prefijo, i, i))
+	}
+	return strings.Join(partes, ",")
+}
+
+// ordenesDePrueba is a fake API for sorted searches. By relevance it
+// answers relevancia (the whole JSON answer). Sorted, band n (from 1) holds
+// franjas[n-1] items called "Franja n.i", with next_page "f.b.<n+1>" while
+// there are bands left; a band set in fallan answers 500. It records the
+// queries.
+func ordenesDePrueba(t *testing.T, relevancia string, franjas []int, fallan map[int]bool) *[]url.Values {
+	t.Helper()
+	recibidas := &[]url.Values{}
+	wallapopDePrueba(t, func(w http.ResponseWriter, r *http.Request) {
+		if !esBusqueda(w, r) {
+			return
+		}
+		q := r.URL.Query()
+		*recibidas = append(*recibidas, q)
+		if q.Get("order_by") == "most_relevance" || strings.HasPrefix(q.Get("next_page"), "r.") {
+			_, _ = w.Write([]byte(relevancia))
+			return
+		}
+		n := 1
+		if tok := q.Get("next_page"); tok != "" {
+			_, _ = fmt.Sscanf(tok, "f.b.%d", &n)
+		}
+		if fallan[n] || n > len(franjas) {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		siguiente := ""
+		if n < len(franjas) {
+			siguiente = fmt.Sprintf(`,"meta":{"next_page":"f.b.%d"}`, n+1)
+		}
+		fmt.Fprintf(w, `{"data":{"section":{"items":[%s]}}%s}`, franjaDePrueba(fmt.Sprintf("Franja %d.", n), franjas[n-1]), siguiente)
+	}, nil)
+	return recibidas
+}
+
+// pocosDePrueba is a whole small result set by relevance: three items with
+// prices, dates and places.
+const pocosDePrueba = `{"data":{"section":{"items":[
+{"title":"Medio","web_slug":"m","price":{"amount":30},"created_at":2000,"location":{"latitude":43.30,"longitude":-2.93}},
+{"title":"Caro","web_slug":"c","price":{"amount":1250},"created_at":3000,"location":{"latitude":40.42,"longitude":-3.70}},
+{"title":"Barato","web_slug":"b","price":{"amount":12.99},"created_at":1000,"location":{"latitude":43.26,"longitude":-2.93}}]}},"meta":{}}`
+
+// titulos lists the card titles of a page in order.
+func titulos(html string) []string {
+	var t []string
+	for _, m := range regexp.MustCompile(`class="tarjeta-titulo">([^<]*)<`).FindAllStringSubmatch(html, -1) {
+		t = append(t, m[1])
+	}
+	return t
+}
+
+func TestSmallSortedSearchesAreSortedHere(t *testing.T) {
+	for ruta, want := range map[string]string{
+		"/search?keywords=x&orden=baratos":                                 "Barato Medio Caro",
+		"/search?keywords=x&orden=caros":                                   "Caro Medio Barato",
+		"/search?keywords=x&orden=nuevos":                                  "Caro Medio Barato",
+		"/search?keywords=x&orden=cercanos&ubicacion=Bilbao+%28Vizcaya%29": "Barato Medio Caro",
+	} {
+		recibidas := ordenesDePrueba(t, pocosDePrueba, []int{1}, nil)
+		w := pedirRuta(t, ruta)
+		html := w.Body.String()
+		if got := strings.Join(titulos(html), " "); w.Code != http.StatusOK || got != want {
+			t.Errorf("%s: %d, %q, want %q", ruta, w.Code, got, want)
+		}
+		if len(*recibidas) != 1 || (*recibidas)[0].Get("order_by") != "most_relevance" {
+			t.Errorf("%s: %d requests, the first %v", ruta, len(*recibidas), (*recibidas)[0])
+		}
+		if !strings.Contains(html, "Son todos los resultados") || strings.Contains(html, `rel="next"`) {
+			t.Errorf("%s: all results go on one page and say so", ruta)
+		}
+	}
+}
+
+func TestTwoPagesByRelevanceAreStillSortedHere(t *testing.T) {
+	recibidas := &[]url.Values{}
+	wallapopDePrueba(t, func(w http.ResponseWriter, r *http.Request) {
+		if !esBusqueda(w, r) {
+			return
+		}
+		*recibidas = append(*recibidas, r.URL.Query())
+		if r.URL.Query().Get("next_page") == "" {
+			fmt.Fprintf(w, `{"data":{"section":{"items":[{"title":"A","price":{"amount":9}}]}},"meta":{"next_page":"r.b.2"}}`)
+			return
+		}
+		fmt.Fprintf(w, `{"data":{"section":{"items":[{"title":"B","price":{"amount":1}}]}}}`)
+	}, nil)
+	html := pedirRuta(t, "/search?keywords=x&orden=baratos").Body.String()
+	if got := strings.Join(titulos(html), " "); got != "B A" || len(*recibidas) != paginasLocales {
+		t.Errorf("got %q in %d requests", got, len(*recibidas))
+	}
+}
+
+func TestBigSortedSearchesGatherBandsIntoAPage(t *testing.T) {
+	// 0, 1 and 39 items: three bands make a page of 40.
+	recibidas := ordenesDePrueba(t, respuestaDePrueba, []int{0, 1, 39, 5, 50}, nil)
+	html := pedirRuta(t, "/search?keywords=x&orden=baratos").Body.String()
+	if n := len(titulos(html)); n != 40 || strings.Contains(html, "Son todos los resultados") {
+		t.Fatalf("page 1 has %d results", n)
+	}
+	// Two by relevance to see it is big, then three bands.
+	if len(*recibidas) != paginasLocales+3 {
+		t.Errorf("%d requests", len(*recibidas))
+	}
+	clave := claveDe(t, html)
+	html = pedirRuta(t, "/search?keywords=x&orden=baratos&b="+clave+"&p=2").Body.String()
+	if got := titulos(html); len(got) != 55 || got[0] != "Franja 4.0" {
+		t.Errorf("page 2 starts with %v, %d results", got[:1], len(got))
+	}
+	if strings.Contains(html, `rel="next"`) {
+		t.Error("the last band has no next page")
+	}
+	// Page 1 again is not looked at by relevance a second time.
+	antes := len(*recibidas)
+	pedirRuta(t, "/search?keywords=x&orden=baratos&b="+clave+"&p=1")
+	for _, q := range (*recibidas)[antes:] {
+		if q.Get("order_by") == "most_relevance" {
+			t.Error("a big search was asked by relevance again")
+		}
+	}
+}
+
+func TestSortedPagesNeverStopWhileThereIsMore(t *testing.T) {
+	franjas := make([]int, maxFranjas+1)
+	franjas[maxFranjas] = 2
+	recibidas := ordenesDePrueba(t, respuestaDePrueba, franjas, nil)
+	html := pedirRuta(t, "/search?keywords=x&orden=nuevos").Body.String()
+	if len(titulos(html)) != 0 || !strings.Contains(html, "Página vacía") || !strings.Contains(html, `rel="next"`) {
+		t.Fatal("a page of empty bands must still lead to the next")
+	}
+	if len(*recibidas) != paginasLocales+maxFranjas {
+		t.Errorf("%d requests, the cap is %d bands", len(*recibidas), maxFranjas)
+	}
+	html = pedirRuta(t, "/search?keywords=x&orden=nuevos&b="+claveDe(t, html)+"&p=2").Body.String()
+	if got := strings.Join(titulos(html), " "); got != "Franja 9.0 Franja 9.1" {
+		t.Errorf("page 2: %q", got)
+	}
+}
+
+func TestABandThatFailsIsAskedAgainOnTheNextPage(t *testing.T) {
+	ordenesDePrueba(t, respuestaDePrueba, []int{2, 3, 4}, map[int]bool{2: true})
+	html := pedirRuta(t, "/search?keywords=x&orden=caros").Body.String()
+	if got := strings.Join(titulos(html), " "); got != "Franja 1.0 Franja 1.1" || !strings.Contains(html, `p=2" rel="next"`) {
+		t.Fatalf("page 1: %q", got)
+	}
+}
+
+func TestNearestFirstByIPKeepsWallapopsOrder(t *testing.T) {
+	recibidas := ordenesDePrueba(t, pocosDePrueba, []int{3}, nil)
+	pedirRuta(t, "/search?keywords=x&orden=cercanos&ubicacion=ip")
+	for _, q := range *recibidas {
+		if q.Get("order_by") == "most_relevance" {
+			t.Error("without a point wowpop cannot sort by distance itself")
 		}
 	}
 }

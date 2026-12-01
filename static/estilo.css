@@ -717,6 +717,8 @@ h1, h2, h3 {
 
 .volver-lugares { text-align: center; }
 
+.nota-orden { margin: .8rem 0 0; font-size: .9rem; }
+
 .formulario-filtros select option { color: var(--texto); background: var(--abismo); }
 
 .filtros-acciones {

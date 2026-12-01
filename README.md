@@ -17,6 +17,7 @@ What you can do:
 
 - Search Wallapop Spain by relevance, newest, cheapest or most expensive
   first, 40 listings a page, with numbered pages you can go back to.
+  Sorted searches show every result, even uncommon ones (see below).
 - Search from where you choose: a town, a postal code or a pair of
   coordinates, or let Wallapop place the instance's IP. With a location
   come nearest first and a radius. Until you choose, searches are made from
@@ -69,6 +70,15 @@ Wallapop's place suggestions or anyone else. The data is read the first
 time a location is used and then takes about 5 MB of memory. To update it,
 replace the file with a new download of
 `https://download.geonames.org/export/zip/ES.zip`.
+
+Sorted any way other than by relevance, Wallapop does not page through one
+sorted list: each "next page" is the next band of the sort key, one euro of
+price or one day of age, and most bands of an uncommon search are empty. So
+wowpop first asks for up to two pages by relevance: if the results end
+there, it sorts them itself and shows them all on one page. Otherwise it
+keeps Wallapop's order and gathers bands until a page has 40 results, with
+at most 8 requests a page, and never stops while Wallapop says there is
+more.
 
 Requests carry a browser `User-Agent`, `Accept-Language: es-ES` and
 `X-DeviceOS: 0`, the one header the API requires. Redirects are only

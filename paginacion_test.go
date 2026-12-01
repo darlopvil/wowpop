@@ -97,3 +97,16 @@ func TestKeysAreRandomAndWellFormed(t *testing.T) {
 		vistas[c] = true
 	}
 }
+
+func TestBigSearchesAreRemembered(t *testing.T) {
+	a, _ := almacenDePrueba()
+	clave := a.crear("x", "baratos", "id")
+	if a.esGrande(clave) {
+		t.Fatal("a new search is not big yet")
+	}
+	a.marcarGrande(clave)
+	a.marcarGrande("0123456789abcdef")
+	if !a.esGrande(clave) || a.esGrande("0123456789abcdef") {
+		t.Error("only the marked search is big")
+	}
+}

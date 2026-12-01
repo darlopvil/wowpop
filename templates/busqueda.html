@@ -12,8 +12,14 @@
         {{ with .Filtros }}{{ template "panel-filtros" . }}{{ end }}
         {{ with .Ubicacion }}{{ template "panel-ubicacion" . }}{{ end }}
     </div>
+    {{ if and .Todos .Articulos }}<p class="tenue nota-orden">Son todos los resultados: como eran pocos, wowpop los ha pedido por relevancia y los ha ordenado él mismo.</p>{{ end }}
     {{ if .Articulos }}
     {{ template "tarjetas" .Articulos }}
+    {{ else if .Paginacion.Siguiente }}
+    <div class="aviso cristal">
+        <h2>Página vacía</h2>
+        <p>Ordenados así, Wallapop entrega los resultados por tramos de precio o de fecha, y estos venían vacíos. Sigue en la página siguiente.</p>
+    </div>
     {{ else }}
     <div class="aviso cristal">
         <h2>Sin resultados</h2>

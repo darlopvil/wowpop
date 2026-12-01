@@ -30,6 +30,9 @@ type busquedaGuardada struct {
 	// search itself.
 	tokens []string
 	usada  time.Time
+	// grande says the search has more results than wowpop sorts by
+	// itself (see busqueda.go), so it is not asked by relevance again.
+	grande bool
 }
 
 type almacenBusquedas struct {
@@ -115,4 +118,21 @@ func (a *almacenBusquedas) conocidas(clave string) int {
 		return len(b.tokens)
 	}
 	return 0
+}
+
+// marcarGrande records that a search is too big to sort by wowpop itself.
+func (a *almacenBusquedas) marcarGrande(clave string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if b := a.m[clave]; b != nil {
+		b.grande = true
+	}
+}
+
+// esGrande says marcarGrande was called for the search.
+func (a *almacenBusquedas) esGrande(clave string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	b := a.m[clave]
+	return b != nil && b.grande
 }

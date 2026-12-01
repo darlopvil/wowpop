@@ -207,8 +207,16 @@ func TestFilterListsAndTheTreeAreAskedForOnceADay(t *testing.T) {
 			t.Fatalf("%s: %d", ruta, w.Code)
 		}
 	}
-	if a.arboles != 1 || a.listas != 2 || len(a.busquedas) != 5 {
-		t.Errorf("tree %d times, filter lists %d (one per category), searches %d", a.arboles, a.listas, len(a.busquedas))
+	// Five searches, the sorted one first asked by relevance too; the
+	// bands after each start do not count.
+	inicios := 0
+	for _, q := range a.busquedas {
+		if !q.Has("next_page") {
+			inicios++
+		}
+	}
+	if a.arboles != 1 || a.listas != 2 || inicios != 6 {
+		t.Errorf("tree %d times, filter lists %d (one per category), searches %d", a.arboles, a.listas, inicios)
 	}
 }
 
