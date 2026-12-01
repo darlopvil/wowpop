@@ -111,12 +111,15 @@ func paginaVendedor(w http.ResponseWriter, r *http.Request) {
 
 	ctx, cancelar := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancelar()
+	ctx, reg, recargada := paraPagina(r, ctx)
 	res, err := wallapop.pedirDatosWeb(ctx, "user", slug)
 	var datos datosVendedor
 	if err == nil && res.Estado == http.StatusOK {
 		err = json.Unmarshal(res.Cuerpo, &datos)
 	}
 	switch {
+	case falloContenido(w, err, ""):
+		return
 	case err != nil:
 		log.Printf("seller: %v", err)
 		errorVendedor(w)
@@ -162,6 +165,8 @@ func paginaVendedor(w http.ResponseWriter, r *http.Request) {
 		err = json.Unmarshal(res.Cuerpo, &articulos)
 	}
 	switch {
+	case falloContenido(w, err, ""):
+		return
 	case err != nil:
 		log.Printf("seller items: %v", err)
 		errorVendedor(w)
@@ -191,7 +196,12 @@ func paginaVendedor(w http.ResponseWriter, r *http.Request) {
 	if n > 1 {
 		titulo += " · página " + strconv.Itoa(n)
 	}
-	renderizar(w, http.StatusOK, "vendedor", datosPagina{Titulo: titulo, Perfil: p})
+	enlace := "/user/" + slug
+	if n > 1 {
+		enlace += "?" + url.Values{"b": {clave}, "p": {strconv.Itoa(n)}}.Encode()
+	}
+	cachePrivada(w, vidaFichas, recargada)
+	renderizar(w, http.StatusOK, "vendedor", datosPagina{Titulo: titulo, Perfil: p, Frescura: frescuraDe(reg, enlace)})
 }
 
 func vendedorNoEncontrado(w http.ResponseWriter) {

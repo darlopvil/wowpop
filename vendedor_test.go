@@ -122,7 +122,8 @@ func TestASellersItemsHaveNumberedPages(t *testing.T) {
 			t.Fatalf("page %d: %d", n, w.Code)
 		}
 	}
-	want := []string{"", "c2", "c3", "", "c3"}
+	// Pages 1 and 3 again come from the cache.
+	want := []string{"", "c2", "c3"}
 	if fmt.Sprint(*cursores) != fmt.Sprint(want) {
 		t.Errorf("cursors %v, want %v", *cursores, want)
 	}

@@ -59,7 +59,8 @@ func filtrosEnApi(t *testing.T) *apiFiltros {
 			a.listas++
 			a.consultasFiltros = append(a.consultasFiltros, r.URL.Query())
 			if a.fallanFiltros {
-				w.WriteHeader(http.StatusInternalServerError)
+				// Not a 5xx, which would make wowpop back off.
+				w.WriteHeader(http.StatusBadRequest)
 				return
 			}
 			_, _ = w.Write([]byte(filtrosDePrueba))
@@ -207,15 +208,15 @@ func TestFilterListsAndTheTreeAreAskedForOnceADay(t *testing.T) {
 			t.Fatalf("%s: %d", ruta, w.Code)
 		}
 	}
-	// Five searches, the sorted one first asked by relevance too; the
-	// bands after each start do not count.
+	// Five searches; the sorted one first asks by relevance, which the
+	// cache already has. The bands after each start do not count.
 	inicios := 0
 	for _, q := range a.busquedas {
 		if !q.Has("next_page") {
 			inicios++
 		}
 	}
-	if a.arboles != 1 || a.listas != 2 || inicios != 6 {
+	if a.arboles != 1 || a.listas != 2 || inicios != 5 {
 		t.Errorf("tree %d times, filter lists %d (one per category), searches %d", a.arboles, a.listas, inicios)
 	}
 }

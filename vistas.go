@@ -22,6 +22,8 @@ type datosPagina struct {
 	Ficha *ficha
 	// Perfil is a seller and a page of their items.
 	Perfil *perfil
+	// Frescura says how old a page from the cache is.
+	Frescura *frescura
 	// Lugares lists the places a typed location may mean.
 	Lugares *eleccionLugar
 	// Volver, on an error page, links a fresh copy of what failed instead

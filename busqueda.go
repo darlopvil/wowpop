@@ -286,10 +286,13 @@ func paginaBusqueda(w http.ResponseWriter, r *http.Request) {
 	// the server's 30 s to write the answer.
 	ctx, cancelar := context.WithTimeout(r.Context(), 25*time.Second)
 	defer cancelar()
+	ctx, reg, recargada := paraPagina(r, ctx)
 	pagina, err := buscarPagina(ctx, c, orden, id, token, n, clave)
 	switch {
 	case errors.Is(err, errCaducada):
 		resultadosCaducados(w, c)
+		return
+	case falloContenido(w, err, palabras):
 		return
 	case err != nil:
 		log.Printf("search: %v", err)
@@ -331,11 +334,13 @@ func paginaBusqueda(w http.ResponseWriter, r *http.Request) {
 	if n > 1 {
 		titulo += " · página " + strconv.Itoa(n)
 	}
+	cachePrivada(w, vidaBusquedas, recargada)
 	renderizar(w, http.StatusOK, "busqueda", datosPagina{
 		Titulo:     titulo,
 		Consulta:   palabras,
 		Ocultos:    ocultosCabecera(c),
 		Resultados: vista,
+		Frescura:   frescuraDe(reg, c.enlace(clave, n)),
 	})
 }
 

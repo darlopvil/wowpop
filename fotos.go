@@ -58,7 +58,7 @@ func paginaFoto(w http.ResponseWriter, r *http.Request) {
 	estado, cabeceras, cuerpo, err := wallapop.pedirFoto(ctx, wallapop.urlFoto(ruta, ancho))
 	switch {
 	case err != nil:
-		log.Printf("photo: %v", err)
+		log.Printf("photo: %v", errorSinDireccion(err, "photo"))
 		http.Error(w, "No se pudo cargar la foto", http.StatusBadGateway)
 		return
 	case estado == http.StatusNotFound:

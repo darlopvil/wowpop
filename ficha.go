@@ -134,12 +134,15 @@ func paginaFicha(w http.ResponseWriter, r *http.Request) {
 
 	ctx, cancelar := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancelar()
+	ctx, reg, recargada := paraPagina(r, ctx)
 	res, err := wallapop.pedirDatosWeb(ctx, "item", slug)
 	var datos datosFicha
 	if err == nil && res.Estado == http.StatusOK {
 		err = json.Unmarshal(res.Cuerpo, &datos)
 	}
 	switch {
+	case falloContenido(w, err, ""):
+		return
 	case err != nil:
 		log.Printf("listing: %v", err)
 		errorFicha(w)
@@ -158,7 +161,8 @@ func paginaFicha(w http.ResponseWriter, r *http.Request) {
 		fichaNoEncontrada(w)
 		return
 	}
-	renderizar(w, http.StatusOK, "ficha", datosPagina{Titulo: f.Titulo, Ficha: f})
+	cachePrivada(w, vidaFichas, recargada)
+	renderizar(w, http.StatusOK, "ficha", datosPagina{Titulo: f.Titulo, Ficha: f, Frescura: frescuraDe(reg, "/item/"+slug)})
 }
 
 func fichaNoEncontrada(w http.ResponseWriter) {

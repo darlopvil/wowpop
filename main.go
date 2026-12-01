@@ -98,5 +98,5 @@ func rutas() http.Handler {
 	// Versioned static files, see estaticos.go.
 	mux.HandleFunc("/static/", paginaEstatico)
 
-	return cabeceras(mux)
+	return cabeceras(conIP(mux))
 }

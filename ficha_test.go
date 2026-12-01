@@ -123,8 +123,9 @@ func TestAListingNeverShowsPrivateData(t *testing.T) {
 
 func TestTheBuildIsReadOnceAndRefreshedWhenItChanges(t *testing.T) {
 	web := fichaEnWeb(t, fichaDePrueba)
+	// Reloaded, so the cache does not answer.
 	for i := 0; i < 3; i++ {
-		if w := pedirRuta(t, rutaFicha); w.Code != http.StatusOK {
+		if w := pedirRuta(t, rutaFicha+"?recargar=1"); w.Code != http.StatusOK {
 			t.Fatalf("visit %d: %d", i, w.Code)
 		}
 	}
@@ -132,7 +133,7 @@ func TestTheBuildIsReadOnceAndRefreshedWhenItChanges(t *testing.T) {
 		t.Fatalf("three visits: %d pages and %d data requests, want 1 and 3", web.paginas, web.pedidos)
 	}
 	web.build = "b2"
-	if w := pedirRuta(t, rutaFicha); w.Code != http.StatusOK {
+	if w := pedirRuta(t, rutaFicha+"?recargar=1"); w.Code != http.StatusOK {
 		t.Fatalf("after a new build: %d", w.Code)
 	}
 	if web.paginas != 2 || web.pedidos != 5 {

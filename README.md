@@ -34,6 +34,8 @@ What you can do:
   their listings, page by page.
 - Listings and profiles live at the same paths as on the website, so a
   redirect extension only has to change the host.
+- Open again what you saw a moment ago instantly: pages come from memory
+  for a while, say how old they are, and can be reloaded.
 
 How it does it:
 
@@ -151,6 +153,39 @@ Flags win over variables.
 | `/static/…` | styles, fonts and icons |
 | `/about`, `/robots.txt`, `/favicon.ico` | |
 
+### Caching and limits
+
+To ask Wallapop as little as possible, wowpop keeps its answers in memory,
+compressed, up to 8 MB in all (the oldest go first), and loses them on
+restart:
+
+| What | Kept for |
+|---|---|
+| Search pages | 15 minutes: new listings come every few minutes |
+| Listings, profiles and a seller's listings | 1 hour: a browsing session, and reserved or sold states stay current |
+| Filter lists and the category tree | 24 hours: interface, not listings |
+| The website's build (for listing and profile data) | until it changes |
+
+Pages go to the browser with `Cache-Control: private` and the same time, so
+going back and forward asks nothing. A page from the cache says how old it
+is and has a "Recargar" link that skips the cache (5 at once, then 5 a
+minute per visitor; past that the page comes from the cache). Photos keep
+the image server's own caching headers.
+
+Identical requests arriving at the same time go out once. Requests to
+Wallapop are limited per visitor IP: 60 at once, then 30 a minute (a page
+costs between one request and ten, for a sorted search). Pages from the
+cache do not count. Behind a proxy, the IP is taken from `X-Real-IP`, and
+only when the connection comes from a private address.
+
+When Wallapop answers 403, 429 or a 5xx, wowpop stops asking for a minute,
+or what its `Retry-After` says (up to an hour), doubling up to 15 minutes
+while it keeps pushing back, and pages say so instead of insisting. Pages
+already in the cache still open.
+
+The log has one line per request to Wallapop, with its kind, status and
+time; never the search, slug or id.
+
 ### Behind a reverse proxy
 
 wowpop serves plain HTTP and leaves TLS to the proxy. It sets its own
@@ -187,10 +222,11 @@ What wowpop does not do:
 - It does not decompile or modify any app; it only uses the requests the
   official website makes in a normal browser.
 - It does not crawl, mirror or redistribute the catalogue, and it keeps no
-  copy of it: no database and no files. Pages are cached in memory for a
-  short time to avoid repeating identical requests, and the cache is lost
-  on restart. Photos may be kept by your browser for as long as Wallapop's
-  own image servers allow.
+  copy of it: no database and no files. Answers are kept in memory for a
+  short time (15 minutes for searches, an hour for listings) to avoid
+  repeating identical requests, and the cache is lost on restart. Your
+  browser may keep the pages for the same time, and the photos for as long
+  as Wallapop's own image servers allow.
 - It does not register views or favourites, and it sends Wallapop no device
   identifier.
 - It does not use Wallapop's third-party location service: locations are

@@ -1276,3 +1276,11 @@ a.vendedor:hover { color: #fff; }
 
     .texto, .aviso { padding: 1.2rem 1.2rem 1.5rem; }
 }
+
+/* "Actualizado hace…" on pages from the cache. */
+.frescura {
+    margin: 0 0 .6rem;
+    text-align: right;
+    font-size: .8rem;
+    color: var(--tenue);
+}

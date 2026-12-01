@@ -61,6 +61,7 @@ func TestAboutHasTheLegalNoticeAndLicences(t *testing.T) {
 		"GNU AGPL-3.0",
 		estatico("fuentes/OFL-OpenSans.txt"),
 		"Busca desde donde tú elijas",
+		"las búsquedas 15 minutos, los anuncios y perfiles una hora",
 		`<a href="https://www.geonames.org/">GeoNames</a>, bajo <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>`,
 	} {
 		if !strings.Contains(html, texto) {

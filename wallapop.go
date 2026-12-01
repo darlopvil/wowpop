@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -45,16 +46,26 @@ type clienteWallapop struct {
 	categorias     []categoria
 	categoriasHora time.Time
 	listasFiltros  map[string]listaFiltros
+
+	// What saves requests (cache.go and limites.go).
+	cache            *cacheRespuestas
+	vuelos           vuelos
+	freno            freno
+	limite, recargas *limitador
 }
 
 var wallapop = nuevoCliente("https://api.wallapop.com", "https://es.wallapop.com")
 
 func nuevoCliente(api, web string) *clienteWallapop {
 	c := &clienteWallapop{
-		api: strings.TrimSuffix(api, "/"),
-		web: strings.TrimSuffix(web, "/"),
-		cdn: "https://cdn.wallapop.com",
+		api:      strings.TrimSuffix(api, "/"),
+		web:      strings.TrimSuffix(web, "/"),
+		cdn:      "https://cdn.wallapop.com",
+		cache:    nuevaCache(maxCache),
+		limite:   nuevoLimitador(capacidadPeticiones, ritmoPeticiones),
+		recargas: nuevoLimitador(capacidadRecargas, ritmoRecargas),
 	}
+	c.freno.ahora = time.Now
 	c.http = &http.Client{
 		Timeout: 15 * time.Second,
 		// Redirects are followed only within Wallapop's own hosts.
@@ -79,17 +90,68 @@ func hostDe(base string) string {
 	return u.Host
 }
 
-// respuesta is what came back from Wallapop.
+// respuesta is what came back from Wallapop. Hora is when it did, which
+// for an answer from the cache is some time ago.
 type respuesta struct {
 	Estado   int
 	Cuerpo   []byte
 	Duracion time.Duration
+	Hora     time.Time
+	DeCache  bool
+	// reintentar is the Retry-After header, for the back-off.
+	reintentar string
 }
 
-// pedir sends one GET to Wallapop and reads the whole body, refusing
-// anything over limiteRespuesta. A non-2xx status is not an error here:
-// the caller decides what it means.
+// pedir gets an answer from Wallapop, or from the cache when it has a
+// fresh one and the page did not ask to skip it. A request that does go
+// out waits for an identical one already on its way, and is refused while
+// wowpop backs off or when the visitor is over the limit. A non-2xx status
+// is not an error here: the caller decides what it means.
 func (c *clienteWallapop) pedir(ctx context.Context, direccion, acepta string) (respuesta, error) {
+	tipo := c.clasificar(direccion)
+	reg := registroDe(ctx)
+	if tipo.vida > 0 && (reg == nil || !reg.sinCache) {
+		if r, ok := c.cache.leer(tipo.clave); ok {
+			reg.anotar(r.Hora, true)
+			return r, nil
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return respuesta{}, err
+	}
+	if espera := c.freno.espera(); espera > 0 {
+		return respuesta{}, &errFrenado{espera}
+	}
+	if ip := ipDe(ctx); ip != "" {
+		if espera, ok := c.limite.tomar(ip); !ok {
+			return respuesta{}, &errLimite{espera}
+		}
+	}
+	r, err := c.vuelos.hacer(tipo.clave, func() (respuesta, error) {
+		// The request is shared, so it does not end with the page that
+		// started it; the client's own timeout still bounds it.
+		r, err := c.traer(context.WithoutCancel(ctx), direccion, acepta)
+		if err != nil {
+			err = errorSinDireccion(err, tipo.nombre)
+			log.Printf("wallapop %s: %v", tipo.nombre, err)
+			return r, err
+		}
+		log.Printf("wallapop %s: %d in %d ms", tipo.nombre, r.Estado, r.Duracion.Milliseconds())
+		c.freno.anotar(r.Estado, r.reintentar)
+		if r.Estado == http.StatusOK && tipo.vida > 0 {
+			c.cache.guardar(tipo.clave, r, tipo.vida)
+		}
+		return r, nil
+	})
+	if err == nil {
+		reg.anotar(r.Hora, false)
+	}
+	return r, err
+}
+
+// traer sends one GET to Wallapop and reads the whole body, refusing
+// anything over limiteRespuesta.
+func (c *clienteWallapop) traer(ctx context.Context, direccion, acepta string) (respuesta, error) {
 	r, err := http.NewRequestWithContext(ctx, http.MethodGet, direccion, nil)
 	if err != nil {
 		return respuesta{}, err
@@ -115,7 +177,10 @@ func (c *clienteWallapop) pedir(ctx context.Context, direccion, acepta string) (
 	if len(cuerpo) > limiteRespuesta {
 		return respuesta{}, fmt.Errorf("response over %d bytes", limiteRespuesta)
 	}
-	return respuesta{Estado: res.StatusCode, Cuerpo: cuerpo, Duracion: time.Since(inicio)}, nil
+	return respuesta{
+		Estado: res.StatusCode, Cuerpo: cuerpo, Duracion: time.Since(inicio), Hora: inicio,
+		reintentar: res.Header.Get("Retry-After"),
+	}, nil
 }
 
 func (c *clienteWallapop) pedirJSON(ctx context.Context, direccion string) (respuesta, error) {

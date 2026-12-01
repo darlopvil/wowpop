@@ -250,13 +250,17 @@ func TestPagesCanBeRevisitedWithoutLosingTheOthers(t *testing.T) {
 		t.Error("page 2 revisited")
 	}
 
-	// The token of each page is sent alone; page 1 again is the same search.
+	// The token of each page is sent alone, and pages seen again come from
+	// the cache.
 	q := *recibidas
-	if q[1].Get("next_page") != "a.b.2" || len(q[1]) != 1 || q[2].Get("next_page") != "a.b.3" {
-		t.Errorf("tokens sent: %v %v", q[1], q[2])
+	if len(q) != 3 || q[1].Get("next_page") != "a.b.2" || len(q[1]) != 1 || q[2].Get("next_page") != "a.b.3" {
+		t.Fatalf("sent %v", q)
 	}
-	if q[3].Get("search_id") != q[0].Get("search_id") || q[3].Get("next_page") != "" {
-		t.Errorf("page 1 again should repeat search_id %q, sent %v", q[0].Get("search_id"), q[3])
+	// Reloaded, page 1 is the same search for Wallapop.
+	pedirRuta(t, fmt.Sprintf("/search?keywords=x&b=%s&p=1&recargar=1", clave))
+	q = *recibidas
+	if len(q) != 4 || q[3].Get("search_id") != q[0].Get("search_id") || q[3].Get("next_page") != "" {
+		t.Errorf("page 1 reloaded should repeat search_id %q, sent %v", q[0].Get("search_id"), q[len(q)-1])
 	}
 }
 

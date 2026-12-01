@@ -34,6 +34,7 @@
     </header>
 
     <main class="contenido">
+        {{ with .Frescura }}<p class="frescura">Actualizado {{ .Edad }} · <a href="{{ .Recargar }}" rel="nofollow">Recargar</a></p>{{ end }}
         {{ template "contenido" . }}
     </main>
 
