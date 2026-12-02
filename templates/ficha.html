@@ -48,7 +48,7 @@
             </p>
             {{ end }}
             <p class="ficha-meta">
-                {{ if .Ciudad }}{{ .Ciudad }} · {{ end }}{{ if .Envio }}Con envío{{ else }}Solo entrega en mano{{ end }}
+                {{ if and .Ciudad .Mapa }}<a class="enlace-mapa" href="{{ .Mapa }}" title="Ver la zona en tu app de mapas">{{ .Ciudad }}</a> · {{ else if .Ciudad }}{{ .Ciudad }} · {{ end }}{{ if .Envio }}Con envío{{ else }}Solo entrega en mano{{ end }}
                 {{ if .Fecha }}<br>Actualizado el {{ .Fecha }} · {{ .Visitas }} visitas · {{ .Favoritos }} favoritos{{ end }}
             </p>
             <p class="ficha-wallapop"><a class="boton" href="{{ .EnWallapop }}" rel="noreferrer noopener">Comprar o escribir en Wallapop ↗</a></p>

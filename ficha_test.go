@@ -87,7 +87,8 @@ func TestAListingShowsItsData(t *testing.T) {
 		"iPhone 13 Blanco | 128GB\n\n&lt;b&gt;Batería&lt;/b&gt; al 100%",
 		"<dt>Estado</dt><dd>En su caja</dd>",
 		"<dt>Capacidad de almacenamiento</dt><dd>128 GB</dd>",
-		"Móstoles · Con envío",
+		// The city opens the centre of its postal code, from GeoNames.
+		`<a class="enlace-mapa" href="geo:40.3223,-3.8650?z=13" title="Ver la zona en tu app de mapas">Móstoles</a> · Con envío`,
 		"Actualizado el 21/11/2026 · 161 visitas · 17 favoritos",
 		`chapa-destacado">Destacado`, `chapa-envio">Envío`,
 		`id="ver-1" aria-label="Foto 1 de 2" checked>`, `src="/foto/images/10420/lx/wf/__/c1/i1.jpg?ancho=W800"`,
@@ -111,7 +112,8 @@ func TestAListingShowsItsData(t *testing.T) {
 func TestAListingNeverShowsPrivateData(t *testing.T) {
 	fichaEnWeb(t, fichaDePrueba)
 	html := pedirRuta(t, rutaFicha).Body.String()
-	for _, prohibido := range []string{"28930", "40.32", "-3.87", "ejk4rqmr79zx", "9jdworlgn96k", "evil.example", "cdn.wallapop.com", "1767869956"} {
+	// The seller's coordinates, not the postal code's centre in the map link.
+	for _, prohibido := range []string{"28930", "40.328", "-3.874", "ejk4rqmr79zx", "9jdworlgn96k", "evil.example", "cdn.wallapop.com", "1767869956"} {
 		if strings.Contains(html, prohibido) {
 			t.Errorf("the page contains %q", prohibido)
 		}
@@ -254,5 +256,22 @@ func TestGalleryPhotosAreNotLazy(t *testing.T) {
 	j := strings.Index(html, `class="miniaturas"`)
 	if i < 0 || j < i || strings.Contains(html[i:j], `loading="lazy"`) {
 		t.Error("a hidden lazy photo only starts loading when shown, and its alt text flashes")
+	}
+}
+
+func TestTheMapLinkOnlyComesFromAKnownPostalCode(t *testing.T) {
+	if got := enlaceMapa("28930"); got != "geo:40.3223,-3.8650?z=13" {
+		t.Errorf("28930: %q", got)
+	}
+	for _, codigo := range []string{"", "2893", "289300", "28a30", "00000", "28930;u=1"} {
+		if got := enlaceMapa(codigo); got != "" {
+			t.Errorf("%q: %q", codigo, got)
+		}
+	}
+	// Without a known postal code the city is plain text.
+	sin := strings.Replace(fichaDePrueba, `"postalCode":"28930"`, `"postalCode":"00000"`, 1)
+	fichaEnWeb(t, sin)
+	if html := pedirRuta(t, rutaFicha).Body.String(); strings.Contains(html, "geo:") || !strings.Contains(html, "Móstoles · Con envío") {
+		t.Error("an unknown postal code gives no link")
 	}
 }

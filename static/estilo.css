@@ -1284,3 +1284,12 @@ a.vendedor:hover { color: #fff; }
     font-size: .8rem;
     color: var(--tenue);
 }
+
+/* The listing's city, a link to the area in the device's maps app. */
+.enlace-mapa {
+    color: var(--aqua-claro);
+    text-decoration: underline dotted;
+    text-underline-offset: 3px;
+}
+
+.enlace-mapa:hover { color: var(--aqua-vivo); }

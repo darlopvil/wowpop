@@ -29,7 +29,8 @@ What you can do:
   opening full size in a new tab; price, condition, details, description,
   categories, views, favourites and date; reserved, sold and expired labels;
   the seller's rating, reviews and sales; and a button to buy or message on
-  Wallapop.
+  Wallapop. The city opens the area of its postal code in your device's own
+  maps app (a `geo:` link), without asking anyone.
 - Open a seller's profile: rating, reviews, sales and purchases, and all
   their listings, page by page.
 - Listings and profiles live at the same paths as on the website, so a
@@ -69,7 +70,9 @@ Locations are looked up in [GeoNames](https://www.geonames.org/)' postal
 codes for Spain, bundled as downloaded (`datos/geonames-ES.zip`): a typed
 town, postal code or pair of coordinates becomes a point without asking
 Wallapop's place suggestions or anyone else. The data is read the first
-time a location is used and then takes about 5 MB of memory. To update it,
+time a location is used and then takes about 5 MB of memory. The same data
+gives the map link of a listing: the centre of its postal code, never the
+seller's coordinates. To update it,
 replace the file with a new download of
 `https://download.geonames.org/export/zip/ES.zip`.
 

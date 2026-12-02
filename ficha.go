@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"html/template"
 	"log"
 	"net/http"
 	"net/url"
@@ -19,8 +20,9 @@ import (
 var reSlug = regexp.MustCompile(`^[A-Za-z0-9-]{1,200}$`)
 
 // What wowpop reads from a listing's data. Like in searches, what it does
-// not show (the seller's coordinates and postal code, ids, counters it
-// does not use) is not decoded.
+// not show (the seller's coordinates, ids, counters it does not use) is not
+// decoded. The postal code is read only to find its area for the map link,
+// and never shown.
 type datosFicha struct {
 	PageProps struct {
 		Item       fichaWallapop    `json:"item"`
@@ -55,6 +57,9 @@ type fichaWallapop struct {
 	} `json:"price"`
 	Location struct {
 		City string `json:"city"`
+		// PostalCode is only read to find its area in the bundled
+		// postal codes (see enlaceMapa); it never reaches the page.
+		PostalCode string `json:"postalCode"`
 	} `json:"location"`
 	Flags struct {
 		Reserved bool `json:"reserved"`
@@ -96,9 +101,12 @@ type ficha struct {
 	Fotos                                   []fotoFicha
 	Detalles                                []detalle
 	Ciudad, Fecha                           string
-	Visitas, Favoritos                      int
-	Vendido, Caducado, Reservado            bool
-	Envio, Destacado, Reacondicionado       bool
+	// Mapa opens the area of the listing's postal code in the device's
+	// maps app; empty when it is not known.
+	Mapa                              template.URL
+	Visitas, Favoritos                int
+	Vendido, Caducado, Reservado      bool
+	Envio, Destacado, Reacondicionado bool
 	// EnWallapop is the listing on the website, the one way to buy it or
 	// write to the seller. It is a plain link: nothing loads from it.
 	EnWallapop string
@@ -172,6 +180,28 @@ func fichaNoEncontrada(w http.ResponseWriter) {
 	})
 }
 
+// enlaceMapa is a geo: link (RFC 5870) to the centre of a Spanish postal
+// code, from the bundled GeoNames data: tapping the city opens the area in
+// the device's own maps app, and nobody is asked anything. It never uses
+// the seller's coordinates, which Wallapop sends but wowpop does not read.
+// z=13 is the zoom Android maps apps take, about the size of a postal code
+// area on a phone screen; template.URL is needed because html/template
+// refuses unknown schemes, and the link is built from numbers only.
+func enlaceMapa(codigo string) template.URL {
+	if !reCodigoPostal.MatchString(codigo) || len(codigo) != 5 {
+		return ""
+	}
+	indice, err := lugaresES()
+	if err != nil {
+		return ""
+	}
+	c, ok := indice.codigoPostal(codigo)
+	if !ok {
+		return ""
+	}
+	return template.URL("geo:" + strconv.FormatFloat(c.Lat, 'f', 4, 64) + "," + strconv.FormatFloat(c.Lon, 'f', 4, 64) + "?z=13")
+}
+
 func errorFicha(w http.ResponseWriter) {
 	renderizar(w, http.StatusBadGateway, "error", datosPagina{
 		Titulo:  "Wallapop no responde",
@@ -185,6 +215,7 @@ func nuevaFicha(a fichaWallapop, v vendedorWallapop, slug string) *ficha {
 		Precio:          formatearPrecio(a.Price.Cash.Amount, a.Price.Cash.Currency),
 		Descripcion:     strings.TrimSpace(a.Description.Original),
 		Ciudad:          a.Location.City,
+		Mapa:            enlaceMapa(a.Location.PostalCode),
 		Fecha:           formatearFecha(a.ModifiedDate),
 		Visitas:         a.Views,
 		Favoritos:       a.Favorites,
