@@ -37,7 +37,7 @@ const categoriasDePrueba = `{"categories":[
    {"id":24201,"name":"Telefonía","subcategories":[{"id":9447,"name":"Smartphones","subcategories":[]}]},
    {"id":24203,"name":"Gaming","subcategories":[]}]}]}`
 
-// filtrosEnApi is a fake API for search pages with their filters: a search
+// filtrosEnAPI is a fake API for search pages with their filters: a search
 // answers respuestaDePrueba and records its query, and the filter list and
 // the category tree answer the test data and count their requests.
 type apiFiltros struct {
@@ -47,7 +47,7 @@ type apiFiltros struct {
 	fallanFiltros    bool
 }
 
-func filtrosEnApi(t *testing.T) *apiFiltros {
+func filtrosEnAPI(t *testing.T) *apiFiltros {
 	t.Helper()
 	a := &apiFiltros{}
 	wallapopDePrueba(t, func(w http.ResponseWriter, r *http.Request) {
@@ -89,7 +89,7 @@ func TestOnlyKnownFiltersWithValidValuesAreKept(t *testing.T) {
 }
 
 func TestSearchesPassTheFiltersOnToWallapop(t *testing.T) {
-	a := filtrosEnApi(t)
+	a := filtrosEnAPI(t)
 	html := pedirRuta(t, "/search?keywords=iphone&condition=new&condition=good&is_shippable=true&min_sale_price=100&max_sale_price=300&brand=Apple&distance_in_km=1").Body.String()
 	q := a.busquedas[0]
 	for clave, valor := range map[string]string{"condition": "good,new", "is_shippable": "true", "min_sale_price": "100", "max_sale_price": "300", "keywords": "iphone"} {
@@ -114,7 +114,7 @@ func TestSearchesPassTheFiltersOnToWallapop(t *testing.T) {
 }
 
 func TestASearchWithoutFiltersOffersThem(t *testing.T) {
-	filtrosEnApi(t)
+	filtrosEnAPI(t)
 	html := pedirRuta(t, "/search?keywords=iphone").Body.String()
 	if !strings.Contains(html, `<summary class="orden orden-filtros">Filtros</summary>`) || strings.Contains(html, "Quitar filtros") {
 		t.Error("the filters button")
@@ -122,7 +122,7 @@ func TestASearchWithoutFiltersOffersThem(t *testing.T) {
 }
 
 func TestTheFiltersFormGoesToACleanAddress(t *testing.T) {
-	a := filtrosEnApi(t)
+	a := filtrosEnAPI(t)
 	w := pedirRuta(t, "/search?keywords=iphone+13&orden=baratos&panel=1&category_id=&subcategory_ids=&time_filter=&min_sale_price=&max_sale_price=200&condition=new&brand=x")
 	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/search?condition=new&keywords=iphone+13&max_sale_price=200&orden=baratos" {
 		t.Fatalf("got %d to %q", w.Code, w.Header().Get("Location"))
@@ -146,7 +146,7 @@ func TestFilteredSearchesHaveTheirOwnPages(t *testing.T) {
 }
 
 func TestTheFiltersFormShowsWhatWallapopOffers(t *testing.T) {
-	a := filtrosEnApi(t)
+	a := filtrosEnAPI(t)
 	w := pedirRuta(t, "/search?keywords=iphone+13&orden=baratos&category_id=24200&subcategory_ids=9447&condition=new&time_filter=lastWeek&min_sale_price=50&is_shippable=true")
 	html := w.Body.String()
 	if w.Code != http.StatusOK {
@@ -202,7 +202,7 @@ func panelDeFiltros(t *testing.T, html string) string {
 }
 
 func TestFilterListsAndTheTreeAreAskedForOnceADay(t *testing.T) {
-	a := filtrosEnApi(t)
+	a := filtrosEnAPI(t)
 	for _, ruta := range []string{"/search?keywords=x", "/search?keywords=y", "/search?keywords=x&orden=caros", "/search?keywords=x&category_id=24200", "/search?keywords=z&category_id=24200&is_shippable=true"} {
 		if w := pedirRuta(t, ruta); w.Code != http.StatusOK {
 			t.Fatalf("%s: %d", ruta, w.Code)
@@ -222,7 +222,7 @@ func TestFilterListsAndTheTreeAreAskedForOnceADay(t *testing.T) {
 }
 
 func TestASubcategoryOfAnotherCategoryIsIgnored(t *testing.T) {
-	filtrosEnApi(t)
+	filtrosEnAPI(t)
 	html := panelDeFiltros(t, pedirRuta(t, "/search?keywords=x&category_id=100&subcategory_ids=9447").Body.String())
 	if strings.Contains(html, "Smartphones") || strings.Contains(html, `name="subcategory_ids"`) {
 		t.Error("Coches has no subcategories")
@@ -233,7 +233,7 @@ func TestASubcategoryOfAnotherCategoryIsIgnored(t *testing.T) {
 }
 
 func TestSearchesWorkWhenTheFiltersCannotBeHad(t *testing.T) {
-	a := filtrosEnApi(t)
+	a := filtrosEnAPI(t)
 	a.fallanFiltros = true
 	w := pedirRuta(t, "/search?keywords=x")
 	html := w.Body.String()
@@ -260,7 +260,7 @@ func TestTheFilterCountTakesRangesAndSubcategoriesAsOne(t *testing.T) {
 }
 
 func TestChangingTheCategoryDropsTheOldSubcategory(t *testing.T) {
-	filtrosEnApi(t)
+	filtrosEnAPI(t)
 	pedirRuta(t, "/search?keywords=x&category_id=24200&subcategory_ids=9447") // keeps the tree
 	for consulta, want := range map[string]string{
 		"category_id=100&subcategory_ids=9447":   "/search?category_id=100&keywords=x",

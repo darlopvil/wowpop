@@ -27,8 +27,9 @@ type datosPagina struct {
 	// Lugares lists the places a typed location may mean.
 	Lugares *eleccionLugar
 	// Volver, on an error page, links a fresh copy of what failed instead
-	// of the home page.
-	Volver string
+	// of the home page; TextoVolver is its button, "Volver a buscar" if
+	// empty.
+	Volver, TextoVolver string
 	// Ocultos goes with the header search box: the location and radius
 	// of the search being shown, so a new search keeps them.
 	Ocultos []campoOculto

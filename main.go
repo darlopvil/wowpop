@@ -80,7 +80,6 @@ func rutas() http.Handler {
 		renderizar(w, http.StatusOK, "about", datosPagina{Titulo: "Acerca de"})
 	})
 
-	// Browsers request /favicon.ico without looking at the <head>.
 	mux.HandleFunc("/search", paginaBusqueda)
 
 	mux.HandleFunc("/foto/", paginaFoto)
@@ -89,6 +88,7 @@ func rutas() http.Handler {
 
 	mux.HandleFunc("/user/", paginaVendedor)
 
+	// Browsers request /favicon.ico without looking at the <head>.
 	mux.HandleFunc("/favicon.ico", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, estatico("favicon.svg"), http.StatusMovedPermanently)
 	})

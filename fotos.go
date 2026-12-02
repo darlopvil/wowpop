@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -50,6 +51,12 @@ func paginaFoto(w http.ResponseWriter, r *http.Request) {
 	ancho := r.URL.Query().Get("ancho")
 	if !reRutaFoto.MatchString(ruta) || !anchosFoto[ancho] {
 		http.NotFound(w, r)
+		return
+	}
+
+	if espera, ok := wallapop.fotos.tomar(ipDe(r.Context())); !ok {
+		w.Header().Set("Retry-After", strconv.Itoa(segundos(espera)))
+		http.Error(w, "Demasiadas fotos seguidas", http.StatusTooManyRequests)
 		return
 	}
 

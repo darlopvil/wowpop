@@ -56,7 +56,7 @@ func TestTheCacheKeepsAnswersForTheirTime(t *testing.T) {
 	c.ahora = func() time.Time { return ahora }
 	c.guardar("k", respuesta{Estado: 200, Cuerpo: []byte(`{"a":1}`), Hora: ahora}, time.Minute)
 	r, ok := c.leer("k")
-	if !ok || string(r.Cuerpo) != `{"a":1}` || !r.DeCache || !r.Hora.Equal(ahora) {
+	if !ok || string(r.Cuerpo) != `{"a":1}` || !r.Hora.Equal(ahora) {
 		t.Fatalf("got %+v, %v", r, ok)
 	}
 	ahora = ahora.Add(time.Minute)

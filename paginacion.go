@@ -25,7 +25,9 @@ const (
 )
 
 type busquedaGuardada struct {
-	palabras, orden, id string
+	// huella is what the search was (consulta.huella, or a seller), orden
+	// its order and id its search_id or seller id.
+	huella, orden, id string
 	// tokens[n] opens page n+1; tokens[0] is empty, page 1 being the
 	// search itself.
 	tokens []string
@@ -47,16 +49,27 @@ func nuevoAlmacen() *almacenBusquedas {
 	return &almacenBusquedas{m: map[string]*busquedaGuardada{}, ahora: time.Now}
 }
 
-// crear remembers a new search and returns its key. When full, it forgets
-// the expired searches and then the least recently used one.
-func (a *almacenBusquedas) crear(palabras, orden, id string) string {
-	var b [8]byte
-	_, _ = rand.Read(b[:])
-	clave := hex.EncodeToString(b[:])
-
+// crear returns the key of a search and its id. The same search in the
+// same order gets the key it already has, with the pages already known,
+// so repeating a search takes no more room: searches served from the cache
+// cost nobody a request, and a flood of them could otherwise push every
+// other visitor's pages out. Anything else is remembered under a new key
+// with the given id. When full, it forgets the expired searches and then
+// the least recently used one.
+func (a *almacenBusquedas) crear(huella, orden, id string) (clave, idGuardado string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	ahora := a.ahora()
+	for k, b := range a.m {
+		if b.huella == huella && b.orden == orden && ahora.Sub(b.usada) <= vidaBusqueda {
+			b.usada = ahora
+			return k, b.id
+		}
+	}
+
+	var aleatorio [8]byte
+	_, _ = rand.Read(aleatorio[:])
+	clave = hex.EncodeToString(aleatorio[:])
 	if len(a.m) >= maxBusquedas {
 		var vieja string
 		for k, v := range a.m {
@@ -70,15 +83,15 @@ func (a *almacenBusquedas) crear(palabras, orden, id string) string {
 			delete(a.m, vieja)
 		}
 	}
-	a.m[clave] = &busquedaGuardada{palabras: palabras, orden: orden, id: id, tokens: []string{""}, usada: ahora}
-	return clave
+	a.m[clave] = &busquedaGuardada{huella: huella, orden: orden, id: id, tokens: []string{""}, usada: ahora}
+	return clave, id
 }
 
 // pagina returns what is needed to open a page of a remembered search: its
 // token (empty for page 1), the search_id and how many pages are known. ok
 // is false if the key is unknown or expired, belongs to another search, or
 // the page is not known yet.
-func (a *almacenBusquedas) pagina(clave, palabras, orden string, n int) (token, id string, conocidas int, ok bool) {
+func (a *almacenBusquedas) pagina(clave, huella, orden string, n int) (token, id string, conocidas int, ok bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	b := a.m[clave]
@@ -87,7 +100,7 @@ func (a *almacenBusquedas) pagina(clave, palabras, orden string, n int) (token, 
 		delete(a.m, clave)
 		return "", "", 0, false
 	}
-	if b.palabras != palabras || b.orden != orden || n < 1 || n > len(b.tokens) {
+	if b.huella != huella || b.orden != orden || n < 1 || n > len(b.tokens) {
 		return "", "", 0, false
 	}
 	b.usada = ahora

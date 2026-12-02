@@ -126,7 +126,7 @@ func (c *cacheRespuestas) leer(clave string) (respuesta, bool) {
 	if err != nil {
 		return respuesta{}, false
 	}
-	return respuesta{Estado: e.estado, Cuerpo: cuerpo, Hora: e.hora, DeCache: true}, true
+	return respuesta{Estado: e.estado, Cuerpo: cuerpo, Hora: e.hora}, true
 }
 
 // guardar keeps an answer for vida, making room by dropping the oldest.

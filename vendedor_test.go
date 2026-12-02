@@ -132,7 +132,7 @@ func TestASellersItemsHaveNumberedPages(t *testing.T) {
 func TestUnknownSellerPagesSayTheyExpired(t *testing.T) {
 	_, cursores := vendedorEnWeb(t, 3)
 	w := pedirRuta(t, rutaVendedor+"?b=0123456789abcdef&p=2")
-	if w.Code != http.StatusGone || !strings.Contains(w.Body.String(), `href="/user/chollop-474861123"`) || len(*cursores) != 0 {
+	if w.Code != http.StatusGone || !strings.Contains(w.Body.String(), `href="/user/chollop-474861123">Volver al perfil</a>`) || len(*cursores) != 0 {
 		t.Fatalf("got %d, %d item requests", w.Code, len(*cursores))
 	}
 	// A search's key does not open a seller's pages.

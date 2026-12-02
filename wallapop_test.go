@@ -16,10 +16,11 @@ func wallapopDePrueba(t *testing.T, api, web http.HandlerFunc) {
 	t.Helper()
 	sa := httptest.NewServer(api)
 	sw := httptest.NewServer(web)
-	anterior := wallapop
-	wallapop = nuevoCliente(sa.URL, sw.URL)
+	anterior, anteriores := wallapop, busquedas
+	// A fake Wallapop has its own tokens, so it gets its own page store.
+	wallapop, busquedas = nuevoCliente(sa.URL, sw.URL), nuevoAlmacen()
 	t.Cleanup(func() {
-		wallapop = anterior
+		wallapop, busquedas = anterior, anteriores
 		sa.Close()
 		sw.Close()
 	})

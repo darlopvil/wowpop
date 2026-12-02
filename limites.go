@@ -18,12 +18,21 @@ import (
 //
 // "Recargar", which skips the cache, has its own limit: 5 at once and 5 a
 // minute. Past it, the page simply comes from the cache.
+//
+// Photos have their own, counted apart because they go to the image server
+// and every one goes out: wowpop keeps no photos, the browser does. A page
+// shows at most about 80 (78 cards of a sorted search, or a listing's 20
+// photos and their thumbnails), so the limit is four such pages at once
+// and two a minute. Without it, anyone could make wowpop fetch photos
+// endlessly and get its IP blocked by the image server.
 
 const (
 	capacidadPeticiones = 60
 	ritmoPeticiones     = 30.0 / 60 // a second
 	capacidadRecargas   = 5
 	ritmoRecargas       = 5.0 / 60
+	capacidadFotos      = 4 * 80
+	ritmoFotos          = 2 * 80.0 / 60
 	// maxIPs bounds the memory of the limits; past it, the IPs not seen
 	// for longest are forgotten.
 	maxIPs = 10000

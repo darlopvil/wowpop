@@ -279,8 +279,8 @@ func paginaBusqueda(w http.ResponseWriter, r *http.Request) {
 			resultadosCaducados(w, c)
 			return
 		}
-		n, id = 1, nuevoUUID()
-		clave = busquedas.crear(c.huella(), c.orden, id)
+		n = 1
+		clave, id = busquedas.crear(c.huella(), c.orden, nuevoUUID())
 	}
 	// A sorted page may take several requests; the context stays within
 	// the server's 30 s to write the answer.
@@ -622,8 +622,8 @@ func nuevaTarjeta(a articuloBusqueda) tarjeta {
 		Garantia:  a.HasWarranty.Flag,
 		Destacado: a.Bump.Type != "" && a.Bump.Type != "none",
 	}
-	if a.WebSlug != "" {
-		t.Enlace = "/item/" + url.PathEscape(a.WebSlug)
+	if reSlug.MatchString(a.WebSlug) {
+		t.Enlace = "/item/" + a.WebSlug
 	}
 	if len(a.Images) > 0 {
 		t.Foto = rutaFoto(a.Images[0].URLs.Small, "W320")
@@ -631,10 +631,14 @@ func nuevaTarjeta(a articuloBusqueda) tarjeta {
 	return t
 }
 
+// maxPrecio bounds what formatearPrecio writes: far above any real price,
+// and far below where counting cents would overflow an int64.
+const maxPrecio = 1e12
+
 // formatearPrecio writes a price the Spanish way: 1.250 €, 12,99 €. Whole
 // amounts go without decimals, as on the website.
 func formatearPrecio(cantidad float64, moneda string) string {
-	if math.IsNaN(cantidad) || math.IsInf(cantidad, 0) || cantidad < 0 {
+	if math.IsNaN(cantidad) || cantidad < 0 || cantidad > maxPrecio {
 		return ""
 	}
 	centimos := int64(math.Round(cantidad * 100))

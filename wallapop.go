@@ -48,10 +48,10 @@ type clienteWallapop struct {
 	listasFiltros  map[string]listaFiltros
 
 	// What saves requests (cache.go and limites.go).
-	cache            *cacheRespuestas
-	vuelos           vuelos
-	freno            freno
-	limite, recargas *limitador
+	cache                   *cacheRespuestas
+	vuelos                  vuelos
+	freno                   freno
+	limite, recargas, fotos *limitador
 
 	// What /salud reports (salud.go).
 	salud estadoSalud
@@ -67,6 +67,7 @@ func nuevoCliente(api, web string) *clienteWallapop {
 		cache:    nuevaCache(maxCache),
 		limite:   nuevoLimitador(capacidadPeticiones, ritmoPeticiones),
 		recargas: nuevoLimitador(capacidadRecargas, ritmoRecargas),
+		fotos:    nuevoLimitador(capacidadFotos, ritmoFotos),
 	}
 	c.freno.ahora = time.Now
 	c.http = &http.Client{
@@ -100,7 +101,6 @@ type respuesta struct {
 	Cuerpo   []byte
 	Duracion time.Duration
 	Hora     time.Time
-	DeCache  bool
 	// reintentar is the Retry-After header, for the back-off.
 	reintentar string
 }

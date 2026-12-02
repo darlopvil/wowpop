@@ -106,3 +106,22 @@ func TestMissingPhotosAre404(t *testing.T) {
 		t.Fatalf("got %d", w.Code)
 	}
 }
+
+func TestPhotosAreLimitedPerIP(t *testing.T) {
+	pedidas := 0
+	fotosDePrueba(t, func(w http.ResponseWriter, r *http.Request) {
+		pedidas++
+		w.Header().Set("Content-Type", "image/jpeg")
+		_, _ = w.Write([]byte("JPEG"))
+	})
+	wallapop.fotos = nuevoLimitador(2, ritmoFotos)
+	for i := 0; i < 2; i++ {
+		if w := pedirRuta(t, "/foto/images/a/b.jpg?ancho=W320"); w.Code != http.StatusOK {
+			t.Fatalf("photo %d: %d", i, w.Code)
+		}
+	}
+	w := pedirRuta(t, "/foto/images/a/b.jpg?ancho=W320")
+	if w.Code != http.StatusTooManyRequests || w.Header().Get("Retry-After") == "" || pedidas != 2 {
+		t.Errorf("over the limit: %d, %d photos fetched", w.Code, pedidas)
+	}
+}

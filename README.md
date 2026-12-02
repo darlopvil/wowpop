@@ -16,12 +16,15 @@ use. No public instance is offered. Issues are welcome.
 What you can do:
 
 - Search Wallapop Spain by relevance, newest, cheapest or most expensive
-  first, 40 listings a page, with numbered pages you can go back to.
-  Sorted searches show every result, even uncommon ones (see below).
-- Search from where you choose: a town, a postal code or a pair of
-  coordinates, or let Wallapop place the instance's IP. With a location
-  come nearest first and a radius. Until you choose, searches are made from
-  Madrid, so Wallapop never locates anyone by IP unasked.
+  first, 40 listings a page, with numbered pages you can go back to; the
+  same search typed again keeps its pages. Sorted searches show every
+  result, even uncommon ones (see below).
+- Search from where you choose: a town (with or without accents, in either
+  language of bilingual names, or as "town, province"), a postal code or a
+  pair of coordinates, or let Wallapop place the instance's IP. When a name
+  fits several places, you pick one from a list. With a location come
+  nearest first and a radius of up to 1000 km. Until you choose, searches
+  are made from Madrid, so Wallapop never locates anyone by IP unasked.
 - Narrow a search with a fold-out filters form built from the filters
   Wallapop itself offers for each category: category and subcategory,
   condition, price range, shipping, warranty, date published and colour.
@@ -37,6 +40,8 @@ What you can do:
   redirect extension only has to change the host.
 - Open again what you saw a moment ago instantly: pages come from memory
   for a while, say how old they are, and can be reloaded.
+- Watch it with an uptime monitor: one health check that costs nothing and
+  one that does what a visitor does (see "Health checks").
 
 How it does it:
 
@@ -46,6 +51,11 @@ How it does it:
 - No accounts, no cookies and no trackers.
 - Wallapop receives no identifier of your device: no cookies, no device id,
   no app version.
+- Wallapop is asked as little as possible: answers are kept in memory for a
+  while, identical requests go out once, each visitor has a limit, and
+  wowpop backs off when Wallapop pushes back (see "Caching and limits").
+- Places are looked up in data bundled with wowpop, never in a third-party
+  service, and searches, slugs and ids are never written to the logs.
 - Lightweight: the first visit downloads about 85 KB in all, more than half
   of it the font. After that a page is a few KB, because styles, drawings
   and the font stay in the browser for a year. Styles and drawings are sent
@@ -72,9 +82,8 @@ town, postal code or pair of coordinates becomes a point without asking
 Wallapop's place suggestions or anyone else. The data is read the first
 time a location is used and then takes about 5 MB of memory. The same data
 gives the map link of a listing: the centre of its postal code, never the
-seller's coordinates. To update it,
-replace the file with a new download of
-`https://download.geonames.org/export/zip/ES.zip`.
+seller's coordinates. To update it, replace the file with a new download
+of `https://download.geonames.org/export/zip/ES.zip`.
 
 Sorted any way other than by relevance, Wallapop does not page through one
 sorted list: each "next page" is the next band of the sort key, one euro of
@@ -84,6 +93,13 @@ there, it sorts them itself and shows them all on one page. Otherwise it
 keeps Wallapop's order and gathers bands until a page has 40 results, with
 at most 8 requests a page, and never stops while Wallapop says there is
 more.
+
+Wallapop only gives "the page after this one", with a token. To offer
+numbered pages, wowpop keeps the tokens of each search in memory under a
+random key that goes in the page links (`b` and `p`): up to 500 searches of
+25 pages, for 23 hours (Wallapop's tokens last a day). The same search in
+the same order keeps its key, so typing it again keeps its pages. Only the
+tokens and what the search was are kept, never a result.
 
 Requests carry a browser `User-Agent`, `Accept-Language: es-ES` and
 `X-DeviceOS: 0`, the one header the API requires. Redirects are only
@@ -175,13 +191,17 @@ Pages go to the browser with `Cache-Control: private` and the same time, so
 going back and forward asks nothing. A page from the cache says how old it
 is and has a "Recargar" link that skips the cache (5 at once, then 5 a
 minute per visitor; past that the page comes from the cache). Photos keep
-the image server's own caching headers.
+the image server's own caching headers, so the browser keeps them; wowpop
+keeps none.
 
 Identical requests arriving at the same time go out once. Requests to
 Wallapop are limited per visitor IP: 60 at once, then 30 a minute (a page
 costs between one request and ten, for a sorted search). Pages from the
-cache do not count. Behind a proxy, the IP is taken from `X-Real-IP`, and
-only when the connection comes from a private address.
+cache do not count. Photos have their own limit, since every one goes to
+the image server: 320 at once, then 160 a minute (four and two of the
+heaviest pages, about 80 photos each); past it, a photo answers 429.
+Behind a proxy, the IP is taken from `X-Real-IP`, and only when the
+connection comes from a private address.
 
 When Wallapop answers 403, 429 or a 5xx, wowpop stops asking for a minute,
 or what its `Retry-After` says (up to an hour), doubling up to 15 minutes
@@ -233,19 +253,41 @@ and website, plus 24 photos.
 ### Behind a reverse proxy
 
 wowpop serves plain HTTP and leaves TLS to the proxy. It sets its own
-security headers, including a Content Security Policy that allows no
-scripts at all, so the proxy does not need to add any.
+security headers (a Content Security Policy that allows no scripts at all
+and only the instance's own styles, fonts and images, `nosniff`,
+`no-referrer` and `noindex`), so the proxy does not need to add any. A
+per-IP request limit in the proxy too (such as nginx's `limit_req`) is a
+good idea for a public instance, since pages from the cache are free in
+wowpop's own limit.
 
 `robots.txt` asks every crawler to stay away.
+
+### Security
+
+- Only Wallapop's three hosts are ever reached, redirects included, and the
+  only parameters passed on to them are known ones, each checked against
+  its own pattern: filters, the radius, page tokens and cursors. Anything
+  else in a URL is dropped.
+- Slugs, photo paths and widths are checked before any request: `/foto/`
+  only serves image paths of `cdn.wallapop.com` at the widths the website
+  uses, so it cannot be used to reach anything else.
+- Answers over 2 MiB and photos over 4 MiB are refused; typed locations,
+  searches and tokens have length limits.
+- Everything shown comes through Go's `html/template`, which escapes it.
+  The one URL built by hand, the map link, is made from numbers only.
+- The container runs from `scratch` as an unprivileged user, read-only and
+  with no capabilities, and the app writes nothing to disk.
 
 ## Development
 
 ```sh
 go vet ./...
-go test ./...
+go test -race ./...
 ```
 
-The tests run against local fake servers; they never reach Wallapop.
+The tests run against local fake servers; they never reach Wallapop. The
+bundled GeoNames data is read from the repository, so place lookups are
+tested against the real data.
 
 ## Legal notice
 

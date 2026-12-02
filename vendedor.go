@@ -140,23 +140,24 @@ func paginaVendedor(w http.ResponseWriter, r *http.Request) {
 
 	// The items: page 1 without cursor, later ones with the cursor kept
 	// under the key in the links. The seller's id goes where a search keeps
-	// its search_id.
-	busqueda := "vendedor " + slug
+	// its search_id, and in what the search is, so a slug that came to
+	// belong to someone else is another search.
+	busqueda := "vendedor " + u.ID
 	clave, n := r.URL.Query().Get("b"), 1
 	if v, err := strconv.Atoi(r.URL.Query().Get("p")); err == nil {
 		n = v
 	}
-	cursor, id, conocida := "", "", false
+	cursor, conocida := "", false
 	if reClave.MatchString(clave) {
-		cursor, id, _, conocida = busquedas.pagina(clave, busqueda, "", n)
+		cursor, _, _, conocida = busquedas.pagina(clave, busqueda, "", n)
 	}
-	if !conocida || id != u.ID {
+	if !conocida {
 		if clave != "" && n > 1 {
 			articulosCaducados(w, slug)
 			return
 		}
 		n = 1
-		clave = busquedas.crear(busqueda, "", u.ID)
+		clave, _ = busquedas.crear(busqueda, "", u.ID)
 		cursor = ""
 	}
 	res, err = wallapop.pedirJSON(ctx, wallapop.urlArticulosVendedor(u.ID, cursor))
@@ -220,9 +221,10 @@ func errorVendedor(w http.ResponseWriter) {
 
 func articulosCaducados(w http.ResponseWriter, slug string) {
 	renderizar(w, http.StatusGone, "error", datosPagina{
-		Titulo:  "Página caducada",
-		Mensaje: "Esta página de artículos ha caducado. Vuelve al perfil para verla al día.",
-		Volver:  "/user/" + slug,
+		Titulo:      "Página caducada",
+		Mensaje:     "Esta página de artículos ha caducado. Vuelve al perfil para verla al día.",
+		Volver:      "/user/" + slug,
+		TextoVolver: "Volver al perfil",
 	})
 }
 

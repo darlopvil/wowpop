@@ -41,8 +41,7 @@ type fichaWallapop struct {
 	Taxonomies      []struct {
 		Name string `json:"name"`
 	} `json:"taxonomies"`
-	Slug         string `json:"slug"`
-	ModifiedDate int64  `json:"modifiedDate"`
+	ModifiedDate int64 `json:"modifiedDate"`
 	Images       []struct {
 		URLs struct {
 			Small string `json:"small"`

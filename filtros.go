@@ -101,7 +101,6 @@ type parametroWallapop struct {
 
 type filtroWallapop struct {
 	Type     string `json:"type"`
-	ID       string `json:"id"`
 	Title    string `json:"title"`
 	TypeData struct {
 		Label      string `json:"label"`

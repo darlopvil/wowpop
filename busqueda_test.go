@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -640,5 +641,42 @@ func TestNearestFirstByIPKeepsWallapopsOrder(t *testing.T) {
 		if q.Get("order_by") == "most_relevance" {
 			t.Error("without a point wowpop cannot sort by distance itself")
 		}
+	}
+}
+
+func TestRepeatingASearchKeepsItsPages(t *testing.T) {
+	paginasDePrueba(t)
+	clave := claveDe(t, pedirRuta(t, "/search?keywords=x").Body.String())
+	pedirRuta(t, "/search?keywords=x&b="+clave+"&p=2")
+	// The same search again, typed anew: same key, and page 3 is already
+	// offered, since page 2 is known.
+	html := pedirRuta(t, "/search?keywords=x").Body.String()
+	if claveDe(t, html) != clave || !strings.Contains(html, "b="+clave+"&amp;keywords=x&amp;p=3") {
+		t.Errorf("a repeated search should keep key %s and its pages", clave)
+	}
+	if otra := claveDe(t, pedirRuta(t, "/search?keywords=y").Body.String()); otra == clave {
+		t.Error("another search gets another key")
+	}
+}
+
+func TestSearchCardsOnlyLinkWellFormedSlugs(t *testing.T) {
+	if got := nuevaTarjeta(articuloBusqueda{WebSlug: "consola-123"}).Enlace; got != "/item/consola-123" {
+		t.Errorf("good slug: %q", got)
+	}
+	for _, slug := range []string{"", "a/b", "../x", "café-1"} {
+		if got := nuevaTarjeta(articuloBusqueda{WebSlug: slug}).Enlace; got != "" {
+			t.Errorf("%q links %q", slug, got)
+		}
+	}
+}
+
+func TestAbsurdPricesAreLeftOut(t *testing.T) {
+	for _, p := range []float64{1e13, 1e300, math.Inf(1), math.Inf(-1), math.NaN(), -1} {
+		if got := formatearPrecio(p, "EUR"); got != "" {
+			t.Errorf("%v: %q", p, got)
+		}
+	}
+	if got := formatearPrecio(1e12, "EUR"); got != "1.000.000.000.000 €" {
+		t.Errorf("the largest price shown: %q", got)
 	}
 }
