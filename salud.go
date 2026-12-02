@@ -1,6 +1,9 @@
 package main
 
 import (
+	"context"
+	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -13,15 +16,18 @@ import (
 // anything itself, so checking it costs no request. It answers 200 with
 // "estado: bien" when nothing needs attention, and 503 with "estado:
 // atención" and one "motivo:" line per problem otherwise, each starting
-// with a word a monitor can match: frenando, api, datos or build. With no
-// traffic yet there is nothing wrong to tell.
+// with a word a monitor can match: frenando, api, datos, build or fotos.
+// With no traffic yet there is nothing wrong to tell.
+//
+// /salud/completa does instead what a visitor does, for when there is no
+// traffic: see paginaSaludCompleta.
 
 // estadoSalud is what /salud reports, in memory only.
 type estadoSalud struct {
 	mu sync.Mutex
 	// api is the last request to the API, datos the last one to the
-	// website's data routes.
-	api, datos resultado
+	// website's data routes, fotos the last one to the image server.
+	api, datos, fotos resultado
 	// buildLeido is when the website's build was last read, and
 	// buildFallo why the last attempt to read it failed, empty if it did
 	// not.
@@ -50,6 +56,21 @@ func (s *estadoSalud) anotar(tipo string, estado int, err error, hora time.Time)
 	case "listing data", "profile data", "website data":
 		s.datos = r
 	}
+}
+
+// anotarFoto takes note of a request to the image server. A photo that is
+// not an image counts as a failure.
+func (s *estadoSalud) anotarFoto(estado int, err error, imagen bool, hora time.Time) {
+	r := resultado{hora: hora, estado: estado}
+	switch {
+	case err != nil:
+		r.fallo = "sin respuesta"
+	case estado == http.StatusOK && !imagen:
+		r.fallo = "no es una imagen"
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.fotos = r
 }
 
 // anotarBuild takes note of an attempt to read the website's build.
@@ -110,7 +131,7 @@ func paginaSalud(w http.ResponseWriter, _ *http.Request) {
 
 	s := &c.salud
 	s.mu.Lock()
-	api, datos, leido, fallo := s.api, s.datos, s.buildLeido, s.buildFallo
+	api, datos, fotos, leido, fallo := s.api, s.datos, s.fotos, s.buildLeido, s.buildFallo
 	s.mu.Unlock()
 
 	var motivos []string
@@ -126,6 +147,9 @@ func paginaSalud(w http.ResponseWriter, _ *http.Request) {
 	if fallo != "" {
 		motivos = append(motivos, "build: no se pudo leer el build de la web ("+fallo+")")
 	}
+	if fotos.falla() {
+		motivos = append(motivos, "fotos: la última foto pedida falló ("+fotos.String()+")")
+	}
 
 	var b strings.Builder
 	estado := http.StatusOK
@@ -140,6 +164,7 @@ func paginaSalud(w http.ResponseWriter, _ *http.Request) {
 	}
 	b.WriteString("\napi: " + api.String() + "\n")
 	b.WriteString("datos de la web: " + datos.String() + "\n")
+	b.WriteString("fotos: " + fotos.String() + "\n")
 	switch {
 	case leido.IsZero() && fallo == "":
 		b.WriteString("build: sin leer todavía\n")
@@ -154,9 +179,147 @@ func paginaSalud(w http.ResponseWriter, _ *http.Request) {
 		b.WriteString("freno: no\n")
 	}
 
+	escribirSalud(w, estado, b.String())
+}
+
+func escribirSalud(w http.ResponseWriter, estado int, texto string) {
 	h := w.Header()
 	h.Set("Content-Type", "text/plain; charset=utf-8")
 	h.Set("Cache-Control", "no-store")
 	w.WriteHeader(estado)
-	_, _ = w.Write([]byte(b.String()))
+	_, _ = w.Write([]byte(texto))
+}
+
+// The end-to-end check. It searches for palabrasPrueba, opens the first
+// listing found and asks for one of its photos, skipping the cache so it
+// really asks Wallapop, through the back-off and the limits like any page.
+// The listing is taken from the search each time, so the check never fails
+// because one listing was sold. A run is kept for vidaPrueba: checked more
+// often, it answers the last run without asking again, so a monitor set
+// too often cannot spend more than one search, one listing and one photo
+// every 15 minutes.
+const (
+	palabrasPrueba = "nintendo"
+	vidaPrueba     = vidaBusquedas
+)
+
+// informePrueba is one run of the end-to-end check.
+type informePrueba struct {
+	hora   time.Time
+	estado int
+	texto  string
+}
+
+// pruebas keeps the last run; its lock also makes simultaneous checks
+// wait for one run.
+var pruebas struct {
+	sync.Mutex
+	cliente *clienteWallapop
+	ultimo  informePrueba
+}
+
+func paginaSaludCompleta(w http.ResponseWriter, r *http.Request) {
+	pruebas.Lock()
+	defer pruebas.Unlock()
+	// A run belongs to the client it was made with.
+	if pruebas.cliente != wallapop || pruebas.ultimo.hora.IsZero() || time.Since(pruebas.ultimo.hora) >= vidaPrueba {
+		pruebas.cliente, pruebas.ultimo = wallapop, wallapop.probarTodo(r.Context())
+	}
+	u := pruebas.ultimo
+	escribirSalud(w, u.estado, u.texto+"\ncomprobado "+hace(time.Since(u.hora))+"\n")
+}
+
+// probarTodo runs the end-to-end check.
+func (c *clienteWallapop) probarTodo(ctx context.Context) informePrueba {
+	ctx, cancelar := context.WithTimeout(context.WithoutCancel(ctx), 25*time.Second)
+	defer cancelar()
+	ctx, _ = conRegistro(ctx, true)
+	inicio := time.Now()
+	var pasos []string
+	terminar := func(motivo string) informePrueba {
+		texto := "estado: bien\n"
+		estado := http.StatusOK
+		if motivo != "" {
+			texto, estado = "estado: atención\nmotivo: "+motivo+"\n", http.StatusServiceUnavailable
+		}
+		return informePrueba{hora: inicio, estado: estado, texto: texto + "\n" + strings.Join(pasos, "\n") + "\n"}
+	}
+
+	// 1. The search.
+	res, err := c.pedirJSON(ctx, c.urlBusqueda(palabrasPrueba, ordenes[0].api, &puntoPorDefecto))
+	if m := motivoPaso("api", "la búsqueda", res, err); m != "" {
+		return terminar(m)
+	}
+	var busqueda respuestaBusqueda
+	if err := json.Unmarshal(res.Cuerpo, &busqueda); err != nil {
+		return terminar("api: la búsqueda no se entiende (" + err.Error() + ")")
+	}
+	slug := ""
+	for _, a := range busqueda.Data.Section.Items {
+		if reSlug.MatchString(a.WebSlug) {
+			slug = a.WebSlug
+			break
+		}
+	}
+	if slug == "" {
+		return terminar("api: la búsqueda de «" + palabrasPrueba + "» no trajo ningún anuncio")
+	}
+	pasos = append(pasos, "búsqueda: 200, "+strconv.Itoa(len(busqueda.Data.Section.Items))+" anuncios")
+
+	// 2. Its first listing, which also proves the build.
+	res, err = c.pedirDatosWeb(ctx, "item", slug)
+	c.salud.mu.Lock()
+	fallo := c.salud.buildFallo
+	c.salud.mu.Unlock()
+	if fallo != "" {
+		return terminar("build: no se pudo leer el build de la web (" + fallo + ")")
+	}
+	if m := motivoPaso("datos", "la ficha del primer anuncio", res, err); m != "" {
+		return terminar(m)
+	}
+	var ficha datosFicha
+	if err := json.Unmarshal(res.Cuerpo, &ficha); err != nil || ficha.PageProps.Item.Title.Original == "" {
+		return terminar("datos: la ficha del primer anuncio no se entiende")
+	}
+	ruta := ""
+	for _, img := range ficha.PageProps.Item.Images {
+		if enlace := rutaFoto(img.URLs.Small, "W320"); enlace != "" {
+			ruta = strings.TrimPrefix(strings.TrimSuffix(enlace, "?ancho=W320"), "/foto/")
+			break
+		}
+	}
+	if ruta == "" {
+		return terminar("datos: la ficha del primer anuncio no trae fotos del servidor de imágenes")
+	}
+	pasos = append(pasos, "ficha: 200")
+
+	// 3. One of its photos.
+	estado, cabeceras, cuerpo, err := c.pedirFoto(ctx, c.urlFoto(ruta, "W320"))
+	switch {
+	case err != nil:
+		return terminar("fotos: la foto del anuncio no llegó (sin respuesta)")
+	case estado != http.StatusOK:
+		return terminar("fotos: la foto del anuncio respondió " + strconv.Itoa(estado))
+	case !strings.HasPrefix(cabeceras.Get("Content-Type"), "image/"):
+		return terminar("fotos: la foto del anuncio no es una imagen")
+	}
+	pasos = append(pasos, "foto: 200, "+cabeceras.Get("Content-Type")+", "+strconv.Itoa(len(cuerpo)/1024)+" KB")
+	return terminar("")
+}
+
+// motivoPaso says why a step of the check failed, or "" if it did not.
+func motivoPaso(palabra, que string, res respuesta, err error) string {
+	var frenado *errFrenado
+	var limite *errLimite
+	switch {
+	case errors.As(err, &frenado):
+		return "frenando: wowpop no pregunta a Wallapop durante un rato tras sus quejas; se vuelve a preguntar " + cuanto(frenado.espera)
+	case errors.As(err, &limite):
+		return "límite: demasiadas peticiones desde la IP del monitor"
+	case err != nil:
+		return palabra + ": " + que + " no tuvo respuesta"
+	case res.Estado != http.StatusOK:
+		return palabra + ": " + que + " respondió " + strconv.Itoa(res.Estado)
+	}
+	return ""
 }

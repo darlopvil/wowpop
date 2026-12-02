@@ -98,15 +98,17 @@ func (c *clienteWallapop) pedirFoto(ctx context.Context, direccion string) (int,
 	r.Header.Set("Accept-Encoding", "identity")
 	res, err := c.http.Do(r)
 	if err != nil {
+		c.salud.anotarFoto(0, err, false, time.Now())
 		return 0, nil, nil, err
 	}
 	defer res.Body.Close()
 	cuerpo, err := io.ReadAll(io.LimitReader(res.Body, limiteFoto+1))
+	if err == nil && len(cuerpo) > limiteFoto {
+		err = fmt.Errorf("photo over %d bytes", limiteFoto)
+	}
+	c.salud.anotarFoto(res.StatusCode, err, strings.HasPrefix(res.Header.Get("Content-Type"), "image/"), time.Now())
 	if err != nil {
 		return 0, nil, nil, err
-	}
-	if len(cuerpo) > limiteFoto {
-		return 0, nil, nil, fmt.Errorf("photo over %d bytes", limiteFoto)
 	}
 	return res.StatusCode, res.Header, cuerpo, nil
 }

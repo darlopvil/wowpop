@@ -152,6 +152,7 @@ Flags win over variables.
 | `/foto/…` | photos from Wallapop's image server, at the widths the website uses |
 | `/static/…` | styles, fonts and icons |
 | `/salud` | health check for uptime monitors (see below); it never talks to Wallapop |
+| `/salud/completa` | end-to-end check for uptime monitors: a search, its first listing and one photo (see below) |
 | `/about`, `/robots.txt`, `/favicon.ico` | |
 
 ### Caching and limits
@@ -204,6 +205,7 @@ problem, each starting with a word a monitor can match:
 | `api` | the last request to Wallapop's API got no answer, or a 403, 429 or 5xx |
 | `datos` | the same, for the last request to the website's data (listings and profiles) |
 | `build` | the website's build could not be read, or its data answers 404 even with a build just read |
+| `fotos` | the last photo asked for got no answer, a 403, 429 or 5xx, or something that is not an image |
 
 Below, it always lists the last result of each kind of request and when,
 when the build was last read, and whether wowpop is backing off. A 404 for
@@ -211,9 +213,19 @@ a listing that no longer exists, or a 4xx for an expired page, is ordinary
 and needs no attention. With no traffic yet there is nothing to report.
 
 Since `/salud` only reflects real use, a quiet instance stays green even if
-Wallapop changed; a second, much less frequent monitor that opens a real
-search (once every 15 minutes or more, so it mostly hits the cache) covers
-that.
+Wallapop changed. `/salud/completa` covers that: it does what a visitor
+does, skipping the cache so it really asks Wallapop. It searches for
+"nintendo", opens the first listing found (which also proves the build) and
+asks for one of its photos, and answers the same way, with the step that
+failed (`api`, `build`, `datos`, `fotos`, `frenando`, or `límite` if the
+monitor itself went over the limit per IP). The listing comes from the
+search every time, so the check never fails because one listing was sold.
+
+A run costs at most one search, one listing (two requests when the build
+changed) and one photo, and is kept for 15 minutes: checked more often,
+`/salud/completa` answers the last run, saying when it was made, without
+asking again. Once an hour is plenty: 48 requests a day to Wallapop's API
+and website, plus 24 photos.
 
 ### Behind a reverse proxy
 

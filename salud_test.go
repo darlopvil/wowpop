@@ -118,3 +118,122 @@ func TestHealthSaysHowLongAgo(t *testing.T) {
 		t.Error("no answer fails; a 404 does not")
 	}
 }
+
+// completaDePrueba sets up a fake Wallapop for the end-to-end check: a
+// search that finds the test listing (or busqueda, if given), the
+// listing's data on the website (web), and an image server answering
+// foto. It counts every request.
+func completaDePrueba(t *testing.T, busqueda string, web http.HandlerFunc, foto http.HandlerFunc) *int {
+	t.Helper()
+	llamadas := new(int)
+	if busqueda == "" {
+		busqueda = `{"data":{"section":{"items":[{"title":"iPhone","web_slug":"iphone-13-blanco-nuevo-1326730384"}]}}}`
+	}
+	contar := func(h http.HandlerFunc) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) { *llamadas++; h(w, r) }
+	}
+	if web == nil {
+		web = (&webDePrueba{build: "b1", datos: fichaDePrueba}).ServeHTTP
+	}
+	if foto == nil {
+		foto = func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "image/webp")
+			_, _ = w.Write([]byte("WEBP"))
+		}
+	}
+	wallapopDePrueba(t, contar(func(w http.ResponseWriter, r *http.Request) {
+		if esBusqueda(w, r) {
+			_, _ = w.Write([]byte(busqueda))
+		}
+	}), contar(web))
+	fotosDePrueba(t, contar(foto))
+	return llamadas
+}
+
+func completa(t *testing.T, estado int, lineas ...string) {
+	t.Helper()
+	w := pedirRuta(t, "/salud/completa")
+	cuerpo := w.Body.String()
+	if w.Code != estado || w.Header().Get("Cache-Control") != "no-store" {
+		t.Errorf("/salud/completa: %d, want %d:\n%s", w.Code, estado, cuerpo)
+	}
+	for _, l := range lineas {
+		if !strings.Contains(cuerpo, l) {
+			t.Errorf("/salud/completa lacks %q:\n%s", l, cuerpo)
+		}
+	}
+}
+
+func TestTheEndToEndCheckDoesWhatAVisitorDoes(t *testing.T) {
+	llamadas := completaDePrueba(t, "", nil, nil)
+	completa(t, http.StatusOK, "estado: bien\n", "búsqueda: 200, 1 anuncios", "ficha: 200", "foto: 200, image/webp", "comprobado hace menos de un minuto")
+	// Search, listing page for the build, listing data, photo.
+	if *llamadas != 4 {
+		t.Errorf("%d requests", *llamadas)
+	}
+	// Checked again soon, it answers the last run without asking.
+	completa(t, http.StatusOK, "estado: bien\n")
+	if *llamadas != 4 {
+		t.Errorf("a second check within %v asked again: %d requests", vidaPrueba, *llamadas)
+	}
+	// It skips the cache: the search and the listing were asked for, not
+	// taken from a visitor's earlier pages.
+	pruebas.Lock()
+	pruebas.ultimo.hora = time.Now().Add(-vidaPrueba)
+	pruebas.Unlock()
+	completa(t, http.StatusOK, "estado: bien\n")
+	if *llamadas != 7 {
+		t.Errorf("a run after %v made %d requests in all, want 7", vidaPrueba, *llamadas)
+	}
+}
+
+func TestTheEndToEndCheckSaysWhichStepFailed(t *testing.T) {
+	for _, c := range []struct {
+		nombre, busqueda string
+		web, foto        http.HandlerFunc
+		motivo           string
+	}{
+		{nombre: "no listings", busqueda: `{"data":{"section":{"items":[]}}}`, motivo: "motivo: api: la búsqueda de «nintendo» no trajo ningún anuncio"},
+		{nombre: "no build", web: func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("<html></html>")) }, motivo: "motivo: build: no se pudo leer el build de la web (la página ya no lo trae)"},
+		{nombre: "data fails", web: func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasPrefix(r.URL.Path, "/_next/data/") {
+				w.WriteHeader(http.StatusBadGateway)
+				return
+			}
+			_, _ = w.Write([]byte(`<script id="__NEXT_DATA__">{"buildId":"b1"}</script>`))
+		}, motivo: "motivo: datos: la ficha del primer anuncio respondió 502"},
+		{nombre: "photo fails", foto: func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusInternalServerError) }, motivo: "motivo: fotos: la foto del anuncio respondió 500"},
+		{nombre: "not an image", foto: func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("<html>")) }, motivo: "motivo: fotos: la foto del anuncio no es una imagen"},
+	} {
+		t.Run(c.nombre, func(t *testing.T) {
+			completaDePrueba(t, c.busqueda, c.web, c.foto)
+			completa(t, http.StatusServiceUnavailable, "estado: atención\n", c.motivo)
+		})
+	}
+}
+
+func TestTheEndToEndCheckTellsWhenWallapopPushesBack(t *testing.T) {
+	wallapopDePrueba(t, func(w http.ResponseWriter, r *http.Request) {
+		if esBusqueda(w, r) {
+			w.WriteHeader(http.StatusTooManyRequests)
+		}
+	}, nil)
+	completa(t, http.StatusServiceUnavailable, "motivo: api: la búsqueda respondió 429")
+	pruebas.Lock()
+	pruebas.ultimo.hora = time.Time{}
+	pruebas.Unlock()
+	completa(t, http.StatusServiceUnavailable, "motivo: frenando:")
+}
+
+func TestHealthTracksPhotosFromRealTraffic(t *testing.T) {
+	wallapopDePrueba(t, nil, nil)
+	fotosDePrueba(t, func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusServiceUnavailable) })
+	pedirRuta(t, "/foto/images/a/b.jpg?ancho=W320")
+	salud(t, http.StatusServiceUnavailable, "motivo: fotos: la última foto pedida falló (503")
+	fotosDePrueba(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "image/jpeg")
+		_, _ = w.Write([]byte("JPEG"))
+	})
+	pedirRuta(t, "/foto/images/a/b.jpg?ancho=W320")
+	salud(t, http.StatusOK, "estado: bien\n", "fotos: 200")
+}
