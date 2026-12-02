@@ -52,6 +52,9 @@ type clienteWallapop struct {
 	vuelos           vuelos
 	freno            freno
 	limite, recargas *limitador
+
+	// What /salud reports (salud.go).
+	salud estadoSalud
 }
 
 var wallapop = nuevoCliente("https://api.wallapop.com", "https://es.wallapop.com")
@@ -131,6 +134,7 @@ func (c *clienteWallapop) pedir(ctx context.Context, direccion, acepta string) (
 		// The request is shared, so it does not end with the page that
 		// started it; the client's own timeout still bounds it.
 		r, err := c.traer(context.WithoutCancel(ctx), direccion, acepta)
+		c.salud.anotar(tipo.nombre, r.Estado, err, time.Now())
 		if err != nil {
 			err = errorSinDireccion(err, tipo.nombre)
 			log.Printf("wallapop %s: %v", tipo.nombre, err)

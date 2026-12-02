@@ -400,7 +400,7 @@ func segundos(d time.Duration) int {
 // cuanto says a wait in words.
 func cuanto(d time.Duration) string {
 	switch m := int((d + time.Minute - 1) / time.Minute); {
-	case d < time.Minute:
+	case d <= 30*time.Second:
 		return "en unos segundos"
 	case m == 1:
 		return "en un minuto"

@@ -95,6 +95,9 @@ func rutas() http.Handler {
 
 	mux.HandleFunc("/robots.txt", robots)
 
+	// For uptime monitors; it never talks to Wallapop.
+	mux.HandleFunc("/salud", paginaSalud)
+
 	// Versioned static files, see estaticos.go.
 	mux.HandleFunc("/static/", paginaEstatico)
 

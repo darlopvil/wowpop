@@ -151,6 +151,7 @@ Flags win over variables.
 | `/user/…` | a seller's profile and their items, also at the website's path |
 | `/foto/…` | photos from Wallapop's image server, at the widths the website uses |
 | `/static/…` | styles, fonts and icons |
+| `/salud` | health check for uptime monitors (see below); it never talks to Wallapop |
 | `/about`, `/robots.txt`, `/favicon.ico` | |
 
 ### Caching and limits
@@ -185,6 +186,34 @@ already in the cache still open.
 
 The log has one line per request to Wallapop, with its kind, status and
 time; never the search, slug or id.
+
+### Health checks
+
+`/salud` says whether Wallapop is answering wowpop, from what the
+instance's own recent traffic saw: it never asks Wallapop anything, so a
+monitor can check it as often as it likes without costing a request. State
+is kept in memory only.
+
+It answers **200** with `estado: bien` when nothing needs attention, and
+**503** with `estado: atención` otherwise, with one `motivo:` line per
+problem, each starting with a word a monitor can match:
+
+| Word | Meaning |
+|---|---|
+| `frenando` | Wallapop pushed back (403, 429 or 5xx) and wowpop is waiting before asking again |
+| `api` | the last request to Wallapop's API got no answer, or a 403, 429 or 5xx |
+| `datos` | the same, for the last request to the website's data (listings and profiles) |
+| `build` | the website's build could not be read, or its data answers 404 even with a build just read |
+
+Below, it always lists the last result of each kind of request and when,
+when the build was last read, and whether wowpop is backing off. A 404 for
+a listing that no longer exists, or a 4xx for an expired page, is ordinary
+and needs no attention. With no traffic yet there is nothing to report.
+
+Since `/salud` only reflects real use, a quiet instance stays green even if
+Wallapop changed; a second, much less frequent monitor that opens a real
+search (once every 15 minutes or more, so it mostly hits the cache) covers
+that.
 
 ### Behind a reverse proxy
 

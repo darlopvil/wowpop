@@ -295,7 +295,7 @@ func TestSearchesAndSlugsNeverReachTheLogs(t *testing.T) {
 }
 
 func TestWaitsAreSaidInWords(t *testing.T) {
-	for d, want := range map[time.Duration]string{30 * time.Second: "en unos segundos", 60 * time.Second: "en un minuto", 61 * time.Second: "en 2 minutos", 15 * time.Minute: "en 15 minutos"} {
+	for d, want := range map[time.Duration]string{30 * time.Second: "en unos segundos", 59 * time.Second: "en un minuto", 60 * time.Second: "en un minuto", 61 * time.Second: "en 2 minutos", 15 * time.Minute: "en 15 minutos"} {
 		if got := cuanto(d); got != want {
 			t.Errorf("%v: %q", d, got)
 		}
