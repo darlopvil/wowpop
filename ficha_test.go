@@ -36,9 +36,14 @@ const fichaDePrueba = `{"pageProps":{"item":{
 // current build in their HTML, and data URLs only answer for that build:
 // datos for the test listing, perfil for the test seller. It counts the
 // requests of each kind.
+// webDePrueba is a fake es.wallapop.com with one listing and one profile.
+// Their pages carry their data in __NEXT_DATA__, as the real ones do, and
+// sinDatos makes the data routes answer 404 as they do while the website
+// is between releases.
 type webDePrueba struct {
 	build, datos, perfil string
 	estadoPagina         int
+	sinDatos             bool
 	paginas              int
 	pedidos              int
 }
@@ -51,7 +56,20 @@ func (f *webDePrueba) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(f.estadoPagina)
 			return
 		}
-		fmt.Fprintf(w, `<script id="__NEXT_DATA__">{"buildId":"%s"}</script>`, f.build)
+		props := ""
+		switch r.URL.Path {
+		case "/item/iphone-13-blanco-nuevo-1326730384":
+			props = f.datos
+		case "/user/chollop-474861123":
+			props = f.perfil
+		}
+		if props == "" {
+			props = "{}"
+		}
+		fmt.Fprintf(w, `<html><script id="__NEXT_DATA__" type="application/json">{"props":%s,"page":"/item/[itemSlug]","buildId":"%s"}</script></html>`, props, f.build)
+	case f.sinDatos:
+		f.pedidos++
+		http.NotFound(w, r)
 	case r.URL.Path == "/_next/data/"+f.build+"/es/item/iphone-13-blanco-nuevo-1326730384.json":
 		f.pedidos++
 		_, _ = w.Write([]byte(f.datos))
@@ -131,15 +149,17 @@ func TestTheBuildIsReadOnceAndRefreshedWhenItChanges(t *testing.T) {
 			t.Fatalf("visit %d: %d", i, w.Code)
 		}
 	}
-	if web.paginas != 1 || web.pedidos != 3 {
-		t.Fatalf("three visits: %d pages and %d data requests, want 1 and 3", web.paginas, web.pedidos)
+	// The first visit takes the data from the page; the others use its
+	// build.
+	if web.paginas != 1 || web.pedidos != 2 {
+		t.Fatalf("three visits: %d pages and %d data requests, want 1 and 2", web.paginas, web.pedidos)
 	}
 	web.build = "b2"
 	if w := pedirRuta(t, rutaFicha+"?recargar=1"); w.Code != http.StatusOK {
 		t.Fatalf("after a new build: %d", w.Code)
 	}
-	if web.paginas != 2 || web.pedidos != 5 {
-		t.Errorf("a new build costs one page and one retry: %d pages, %d data requests", web.paginas, web.pedidos)
+	if web.paginas != 2 || web.pedidos != 3 {
+		t.Errorf("a new build costs one failed data request and one page: %d pages, %d data requests", web.paginas, web.pedidos)
 	}
 }
 

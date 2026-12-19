@@ -80,26 +80,36 @@ func TestHealthTellsWhenTheBuildCannotBeRead(t *testing.T) {
 	salud(t, http.StatusServiceUnavailable, "motivo: build: no se pudo leer el build de la web (la página ya no lo trae)", "build: nunca leído")
 }
 
-func TestHealthTellsWhenTheDataDoesNotMatchTheBuild(t *testing.T) {
+func TestHealthTellsWhenTheBuildCannotBeReadAfterItChanged(t *testing.T) {
 	web := &webDePrueba{build: "b1", datos: fichaDePrueba}
 	wallapopDePrueba(t, nil, web.ServeHTTP)
-	// The page exists, but its data answers 404 even with its own build.
-	pedirRuta(t, "/item/sin-datos-1")
-	salud(t, http.StatusServiceUnavailable, "motivo: build: no se pudo leer el build de la web (los datos dan 404 con el build recién leído)")
-	// The next good read clears it.
 	pedirRuta(t, rutaFicha)
+	salud(t, http.StatusOK, "estado: bien\n")
+	// A release whose pages no longer carry __NEXT_DATA__.
+	wallapop.mu.Lock()
+	wallapop.buildID = "viejo"
+	wallapop.mu.Unlock()
+	web.build = "../no"
+	pedirRuta(t, rutaFicha+"?recargar=1")
+	salud(t, http.StatusServiceUnavailable, "motivo: build: no se pudo leer el build de la web (la página ya no lo trae)")
+	// The next good read clears it.
+	web.build = "b2"
+	pedirRuta(t, rutaFicha+"?recargar=1")
 	salud(t, http.StatusOK, "estado: bien\n")
 }
 
 func TestHealthTellsWhenTheDataFails(t *testing.T) {
+	web := &webDePrueba{build: "b1", datos: fichaDePrueba}
 	wallapopDePrueba(t, nil, func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/_next/data/") {
 			w.WriteHeader(http.StatusBadGateway)
 			return
 		}
-		_, _ = w.Write([]byte(`<script id="__NEXT_DATA__">{"buildId":"b1"}</script>`))
+		web.ServeHTTP(w, r)
 	})
+	// The first visit reads the page; the reload uses its build.
 	pedirRuta(t, rutaFicha)
+	pedirRuta(t, rutaFicha+"?recargar=1")
 	salud(t, http.StatusServiceUnavailable, "motivo: datos: la última petición a los datos de la web falló (502", "motivo: frenando")
 }
 
@@ -167,13 +177,13 @@ func completa(t *testing.T, estado int, lineas ...string) {
 func TestTheEndToEndCheckDoesWhatAVisitorDoes(t *testing.T) {
 	llamadas := completaDePrueba(t, "", nil, nil)
 	completa(t, http.StatusOK, "estado: bien\n", "búsqueda: 200, 1 anuncios", "ficha: 200", "foto: 200, image/webp", "comprobado hace menos de un minuto")
-	// Search, listing page for the build, listing data, photo.
-	if *llamadas != 4 {
+	// Search, listing page (data and build), photo.
+	if *llamadas != 3 {
 		t.Errorf("%d requests", *llamadas)
 	}
 	// Checked again soon, it answers the last run without asking.
 	completa(t, http.StatusOK, "estado: bien\n")
-	if *llamadas != 4 {
+	if *llamadas != 3 {
 		t.Errorf("a second check within %v asked again: %d requests", vidaPrueba, *llamadas)
 	}
 	// It skips the cache: the search and the listing were asked for, not
@@ -181,9 +191,10 @@ func TestTheEndToEndCheckDoesWhatAVisitorDoes(t *testing.T) {
 	pruebas.Lock()
 	pruebas.ultimo.hora = time.Now().Add(-vidaPrueba)
 	pruebas.Unlock()
+	// Search, listing data with the build already known, photo.
 	completa(t, http.StatusOK, "estado: bien\n")
-	if *llamadas != 7 {
-		t.Errorf("a run after %v made %d requests in all, want 7", vidaPrueba, *llamadas)
+	if *llamadas != 6 {
+		t.Errorf("a run after %v made %d requests in all, want 6", vidaPrueba, *llamadas)
 	}
 }
 
@@ -192,21 +203,28 @@ func TestTheEndToEndCheckSaysWhichStepFailed(t *testing.T) {
 		nombre, busqueda string
 		web, foto        http.HandlerFunc
 		motivo           string
+		// conBuild starts with the build known, so the data route is
+		// asked.
+		conBuild bool
 	}{
 		{nombre: "no listings", busqueda: `{"data":{"section":{"items":[]}}}`, motivo: "motivo: api: la búsqueda de «nintendo» no trajo ningún anuncio"},
 		{nombre: "no build", web: func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("<html></html>")) }, motivo: "motivo: build: no se pudo leer el build de la web (la página ya no lo trae)"},
-		{nombre: "data fails", web: func(w http.ResponseWriter, r *http.Request) {
+		{nombre: "data fails", conBuild: true, web: func(w http.ResponseWriter, r *http.Request) {
 			if strings.HasPrefix(r.URL.Path, "/_next/data/") {
 				w.WriteHeader(http.StatusBadGateway)
 				return
 			}
-			_, _ = w.Write([]byte(`<script id="__NEXT_DATA__">{"buildId":"b1"}</script>`))
+			(&webDePrueba{build: "b1", datos: fichaDePrueba}).ServeHTTP(w, r)
 		}, motivo: "motivo: datos: la ficha del primer anuncio respondió 502"},
+		{nombre: "page fails", web: func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusBadGateway) }, motivo: "motivo: build: no se pudo leer el build de la web (la página respondió 502)"},
 		{nombre: "photo fails", foto: func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusInternalServerError) }, motivo: "motivo: fotos: la foto del anuncio respondió 500"},
 		{nombre: "not an image", foto: func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("<html>")) }, motivo: "motivo: fotos: la foto del anuncio no es una imagen"},
 	} {
 		t.Run(c.nombre, func(t *testing.T) {
 			completaDePrueba(t, c.busqueda, c.web, c.foto)
+			if c.conBuild {
+				wallapop.buildID = "b1"
+			}
 			completa(t, http.StatusServiceUnavailable, "estado: atención\n", c.motivo)
 		})
 	}

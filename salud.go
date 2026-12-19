@@ -133,6 +133,9 @@ func paginaSalud(w http.ResponseWriter, _ *http.Request) {
 	s.mu.Lock()
 	api, datos, fotos, leido, fallo := s.api, s.datos, s.fotos, s.buildLeido, s.buildFallo
 	s.mu.Unlock()
+	c.mu.Lock()
+	sinDatos := c.buildSinDatos
+	c.mu.Unlock()
 
 	var motivos []string
 	if espera > 0 {
@@ -170,6 +173,9 @@ func paginaSalud(w http.ResponseWriter, _ *http.Request) {
 		b.WriteString("build: sin leer todavía\n")
 	case leido.IsZero():
 		b.WriteString("build: nunca leído\n")
+	case sinDatos:
+		// Not a problem for visitors: listings come from their pages.
+		b.WriteString("build: leído " + hace(time.Since(leido)) + "; sus datos dan 404, así que las fichas salen de su página\n")
 	default:
 		b.WriteString("build: leído " + hace(time.Since(leido)) + "\n")
 	}

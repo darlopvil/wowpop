@@ -104,8 +104,9 @@ func (s *sonda) busqueda(palabras string) {
 	s.linea("next_page", campo(d, "meta", "next_page") != nil)
 }
 
-// pagina probes a listing ("item") or a profile ("user") the way wowpop
-// will load it: the HTML page gives the buildId, then the data.
+// pagina probes a listing ("item") or a profile ("user") both ways wowpop
+// can load it: the HTML page gives the buildId and carries the data, and
+// then the data route of that build.
 func (s *sonda) pagina(tipo, slug string) {
 	r, _ := s.pedir(tipo+" page", wallapop.urlPagina(tipo, slug), true)
 	if s.fallo {
@@ -118,6 +119,8 @@ func (s *sonda) pagina(tipo, slug string) {
 		return
 	}
 	s.linea("buildId", buildID)
+	_, _, err = leerDatosPagina(r.Cuerpo)
+	s.linea("page data", err == nil)
 
 	_, d := s.pedir(tipo+" data", wallapop.urlDatos(buildID, tipo, slug), false)
 	if d == nil {

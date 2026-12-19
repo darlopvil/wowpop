@@ -73,8 +73,18 @@ same two Wallapop hosts the website uses:
 | Host | Used for |
 |---|---|
 | `api.wallapop.com` | searches, filters and a seller's items |
-| `es.wallapop.com` | listing and profile data, from the website's own Next.js data routes |
+| `es.wallapop.com` | listing and profile data, from the website's own Next.js data routes or pages |
 | `cdn.wallapop.com` | photos, passed on through wowpop |
+
+Listings and profiles come from the data routes the website itself loads
+when it moves between pages (`/_next/data/<build>/es/item/<slug>.json`),
+which carry the website's current build. When wowpop has no build yet, or
+the one it has stops working, it reads the listing's page instead: the page
+carries the same data in its `__NEXT_DATA__`, so wowpop uses it and keeps
+the page's build for next time. While the website is between releases, its
+pages can hand out a build whose data routes still answer 404; then every
+listing and profile comes from its page, one request each, until a page
+brings another build.
 
 Locations are looked up in [GeoNames](https://www.geonames.org/)' postal
 codes for Spain, bundled as downloaded (`datos/geonames-ES.zip`): a typed
@@ -227,11 +237,13 @@ problem, each starting with a word a monitor can match:
 | `frenando` | Wallapop pushed back (403, 429 or 5xx) and wowpop is waiting before asking again |
 | `api` | the last request to Wallapop's API got no answer, or a 403, 429 or 5xx |
 | `datos` | the same, for the last request to the website's data (listings and profiles) |
-| `build` | the website's build could not be read, or its data answers 404 even with a build just read |
+| `build` | a listing's page could not be read, or no longer carries its data and build (`__NEXT_DATA__`) |
 | `fotos` | the last photo asked for got no answer, a 403, 429 or 5xx, or something that is not an image |
 
 Below, it always lists the last result of each kind of request and when,
-when the build was last read, and whether wowpop is backing off. A 404 for
+when the build was last read (and whether its data routes answer 404, so
+listings come from their pages: nothing a visitor notices, so not a
+problem), and whether wowpop is backing off. A 404 for
 a listing that no longer exists, or a 4xx for an expired page, is ordinary
 and needs no attention. With no traffic yet there is nothing to report.
 

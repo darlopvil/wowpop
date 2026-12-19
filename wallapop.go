@@ -37,9 +37,11 @@ type clienteWallapop struct {
 	api, web, cdn string
 
 	// buildID is the website's current Next.js build, which its data URLs
-	// carry; see datosweb.go.
-	mu      sync.Mutex
-	buildID string
+	// carry, and buildSinDatos says its data routes answered 404 while
+	// its pages still hand it out; see datosweb.go.
+	mu            sync.Mutex
+	buildID       string
+	buildSinDatos bool
 
 	// The category tree and the filter list of each category, kept for a
 	// day (filtros.go).
